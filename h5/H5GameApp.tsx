@@ -4,6 +4,7 @@ import {
   Award,
   Check,
   FastForward,
+  HelpCircle,
   Landmark,
   LogOut,
   Maximize2,
@@ -57,6 +58,7 @@ import {
 } from "@/lib/taptap-bridge";
 import { SunlitTownCanvas, type TownFxEvent } from "@/components/SunlitTownCanvas";
 import { TownThumbIcon } from "@/components/TownThumbIcon";
+import { TownGuideTour } from "@/components/TownGuideTour";
 import type { DayReportDTO } from "@/components/types";
 import { sfx } from "@/lib/sfx";
 
@@ -114,6 +116,17 @@ export function H5GameApp() {
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [dayReceipt, setDayReceipt] = useState<DayReportDTO | null>(null);
   const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
+    try {
+      const acc = taptapBridge.getActiveAccount();
+      const done = localStorage.getItem(`sunlit_tutorial_done_v1::${acc.accountId}`);
+      return done !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const [tutorialStep, setTutorialStep] = useState<number>(0);
+  const [hasInspectedShop, setHasInspectedShop] = useState<boolean>(false);
 
   const fxCounterRef = useRef(1);
   const sessionStartRef = useRef(0);
@@ -358,6 +371,16 @@ export function H5GameApp() {
     setDrawer(null);
   }
 
+  function closeTutorial() {
+    sfx.click();
+    setTutorialOpen(false);
+    try {
+      localStorage.setItem(`sunlit_tutorial_done_v1::${account.accountId}`, "1");
+    } catch {
+      // ignore
+    }
+  }
+
   function handleRestartTown() {
     sfx.click();
     const fresh = createInitialLocalSave();
@@ -417,6 +440,10 @@ export function H5GameApp() {
           sfx.click();
           setSelectedCell(idx);
           setDayReceipt(null);
+          if (idx !== null) {
+            const c = town.analysis.cells[idx];
+            if (c?.kind && c.kind !== "road") setHasInspectedShop(true);
+          }
         }}
         onPlaceArmed={handlePlaceArmed}
         onCancelArmed={() => {
@@ -562,6 +589,19 @@ export function H5GameApp() {
 
               <button
                 onClick={() => {
+                  sfx.click();
+                  setTutorialStep(0);
+                  setTutorialOpen((v) => !v);
+                }}
+                title="掌柜新手教程"
+                className="flex items-center gap-1 rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] px-2 py-1 text-xs font-bold text-[#5B4D40]"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-[#9C6514]" />
+                <span className="hidden sm:inline">教程</span>
+              </button>
+
+              <button
+                onClick={() => {
                   const next = !muted;
                   sfx.setMuted(next);
                   setMuted(next);
@@ -641,6 +681,22 @@ export function H5GameApp() {
           </div>
         </div>
       </header>
+
+      {/* INTERACTIVE BEGINNER TUTORIAL */}
+      <TownGuideTour
+        open={tutorialOpen}
+        step={tutorialStep}
+        progress={{
+          hasBuiltExtra: town.grid.filter((c) => Boolean(c.kind)).length > 12,
+          hasInspectedShop,
+          hasSettledDay: town.day >= 2,
+        }}
+        onStepChange={(next) => {
+          sfx.click();
+          setTutorialStep(next);
+        }}
+        onClose={closeTutorial}
+      />
 
       {/* LEFT SIDEBAR: FESTIVAL / EXPAND / LEADERBOARD / ACHIEVEMENTS */}
       <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">

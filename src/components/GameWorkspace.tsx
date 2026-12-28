@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Award,
   FastForward,
+  HelpCircle,
   Maximize2,
   Pause,
   Play,
@@ -39,6 +40,7 @@ import { SunlitTownCanvas, type TownFxEvent } from "./SunlitTownCanvas";
 import { TownThumbIcon } from "./TownThumbIcon";
 import { TownStorePanel } from "./TownStoreModal";
 import { AccountModal } from "./AccountModal";
+import { TownGuideTour } from "./TownGuideTour";
 import { sfx } from "@/lib/sfx";
 
 type OverlayDrawer = null | "store" | "leaderboard" | "expand" | "account";
@@ -68,6 +70,35 @@ export function GameWorkspace({
   const [dayReceipt, setDayReceipt] = useState<DayReportDTO | null>(null);
   const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
   const fxCounterRef = useRef(1);
+
+  const tutorialStorageKey = `sunlit_tutorial_done_v1::${user.id}`;
+  const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
+    if (typeof window === "undefined") return false;
+    try {
+      return localStorage.getItem(`sunlit_tutorial_done_v1::${user.id}`) !== "1" && town.day === 1;
+    } catch {
+      return town.day === 1;
+    }
+  });
+  const [tutorialStep, setTutorialStep] = useState<number>(0);
+  const [hasInspectedShop, setHasInspectedShop] = useState<boolean>(false);
+
+  const initialTileCount = town.grid.filter((c) => Boolean(c.kind)).length;
+  const tutorialProgress = {
+    hasBuiltExtra: initialTileCount > 12,
+    hasInspectedShop,
+    hasSettledDay: town.day >= 2,
+  };
+
+  function closeTutorial() {
+    sfx.click();
+    setTutorialOpen(false);
+    try {
+      localStorage.setItem(tutorialStorageKey, "1");
+    } catch {
+      // ignore
+    }
+  }
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -236,6 +267,10 @@ export function GameWorkspace({
           sfx.click();
           setSelectedCell(idx);
           setDayReceipt(null);
+          if (idx !== null) {
+            const c = town.analysis.cells[idx];
+            if (c?.kind && c.kind !== "road") setHasInspectedShop(true);
+          }
         }}
         onPlaceArmed={handlePlaceArmed}
         onCancelArmed={() => {
@@ -394,6 +429,19 @@ export function GameWorkspace({
               </button>
 
               <button
+                onClick={() => {
+                  sfx.click();
+                  setTutorialStep(0);
+                  setTutorialOpen((v) => !v);
+                }}
+                title="掌柜新手教程"
+                className="flex items-center gap-1 rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] px-2 py-1.5 text-xs font-bold text-[#5B4D40] hover:bg-[#EAE0CE]"
+              >
+                <HelpCircle className="h-3.5 w-3.5 text-[#9C6514]" />
+                <span className="hidden lg:inline">教程</span>
+              </button>
+
+              <button
                 onClick={toggleMute}
                 title={muted ? "开启声音" : "静音"}
                 className="rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-1.5 text-[#5B4D40] hover:bg-[#EAE0CE]"
@@ -465,6 +513,18 @@ export function GameWorkspace({
           </div>
         </div>
       </header>
+
+      {/* INTERACTIVE BEGINNER TUTORIAL */}
+      <TownGuideTour
+        open={tutorialOpen}
+        step={tutorialStep}
+        progress={tutorialProgress}
+        onStepChange={(next) => {
+          sfx.click();
+          setTutorialStep(next);
+        }}
+        onClose={closeTutorial}
+      />
 
       {/* LEFT-EDGE COMPACT WOODEN SIDEBAR */}
       <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
