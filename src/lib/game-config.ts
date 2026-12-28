@@ -40,6 +40,27 @@ export interface TileDef {
   description: string;
 }
 
+export const BUILDING_LEVEL_NAMES: Partial<Record<TileKind, [string, string, string]>> = {
+  cafe: ["街角咖啡馆", "双层露台咖啡洋馆", "皇家臻选咖啡殿堂"],
+  bakery: ["手作面包房", "暖窑烘焙工坊", "金牌欧风烘焙总店"],
+  ramen: ["和风拉面屋", "灯笼和风拉面馆", "名门豚骨拉面总本店"],
+  bookstore: ["独立书店", "藤蔓花园书社", "晴空穹顶藏书阁"],
+  boutique: ["潮流百货", "霓虹橱窗精品馆", "晴空皇冠旗舰百货"],
+  cinema: ["复古电影院", "红毯星光影城", "黄金大剧院"],
+};
+
+export function getBuildingStageName(kind: TileKind, level: number): string {
+  const stages = BUILDING_LEVEL_NAMES[kind];
+  if (!stages) return TILES[kind].name;
+  const idx = Math.max(0, Math.min(2, (level || 1) - 1));
+  return stages[idx];
+}
+
+export const LEVEL_VISUAL_PREVIEW: Record<number, string> = {
+  2: "升阶外观：石阶高台底座 + 庆典彩旗 + 暖光角灯，建筑更宏伟",
+  3: "满级旗舰：双层金边大理石露台 + 专属屋顶旗帜/探照灯与星辉特效",
+};
+
 export const TILES: Record<TileKind, TileDef> = {
   road: {
     kind: "road",

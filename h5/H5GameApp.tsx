@@ -35,7 +35,9 @@ import {
 import {
   BUILDABLE_KINDS,
   CREDIT_SERVICES,
+  getBuildingStageName,
   LAND_TIERS,
+  LEVEL_VISUAL_PREVIEW,
   MILESTONES,
   PRICING_TIERS,
   TILES,
@@ -838,11 +840,36 @@ export function H5GameApp() {
               <TownThumbIcon kind={inspectedDef.kind} size={50} />
               <div>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-sm font-black text-[#3A2D22]">{inspectedDef.name}</span>
+                  <span className="text-sm font-black text-[#3A2D22]">
+                    {getBuildingStageName(inspectedDef.kind, inspectedCell.level)}
+                  </span>
                   <span className="rounded bg-[#F6E4BA] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7C5012]">
                     Lv.{inspectedCell.level}
                   </span>
                 </div>
+                {inspectedDef.maxLevel > 1 && (
+                  <div className="mt-1 flex items-center gap-1">
+                    {[1, 2, 3].map((lv) => (
+                      <span
+                        key={lv}
+                        className={`h-1.5 w-4 rounded-full ${
+                          lv <= inspectedCell.level
+                            ? lv === 3
+                              ? "bg-amber-500"
+                              : "bg-[#2F7A44]"
+                            : "bg-[#E5D7BF]"
+                        }`}
+                      />
+                    ))}
+                    <span className="ml-1 text-[10px] text-[#7D6D5E]">
+                      {inspectedCell.level === 3
+                        ? "旗舰"
+                        : inspectedCell.level === 2
+                        ? "洋馆"
+                        : "基础"}
+                    </span>
+                  </div>
+                )}
                 <div className="mt-0.5 text-[11px] font-bold text-[#2A7B4F]">
                   {inspectedCell.mood}
                 </div>
@@ -942,37 +969,54 @@ export function H5GameApp() {
           )}
 
           {inspectedCell.kind !== "station" && (
-            <div className="flex gap-2">
-              {upgradeCost !== null ? (
+            <div className="space-y-2">
+              {upgradeCost !== null &&
+                LEVEL_VISUAL_PREVIEW[inspectedCell.level + 1] && (
+                  <div className="rounded-xl border border-[#EAD4A2] bg-[#FFF6DF] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#7C5012]">
+                    下一形态「
+                    {getBuildingStageName(
+                      inspectedDef.kind,
+                      inspectedCell.level + 1
+                    )}
+                    」：{LEVEL_VISUAL_PREVIEW[inspectedCell.level + 1]}
+                  </div>
+                )}
+              <div className="flex gap-2">
+                {upgradeCost !== null ? (
+                  <button
+                    disabled={town.cash < upgradeCost}
+                    onClick={() => {
+                      sfx.build();
+                      runAction(
+                        { action: "build", cellIndex: inspectedCell.cellIndex, kind: inspectedCell.kind },
+                        {
+                          cellIndex: inspectedCell.cellIndex,
+                          text: `升至 ${getBuildingStageName(inspectedDef.kind, inspectedCell.level + 1)}`,
+                          color: "#FDE047",
+                        }
+                      );
+                    }}
+                    className="flex-1 rounded-xl border border-[#A66B14] bg-gradient-to-b from-[#F7BD4A] to-[#E29A21] py-2 text-xs font-black text-[#3A2405] disabled:opacity-45"
+                  >
+                    升级 Lv.{inspectedCell.level + 1} · ¥{upgradeCost}
+                  </button>
+                ) : (
+                  <div className="flex-1 rounded-xl border border-[#EAD4A2] bg-[#FFF6DF] py-2 text-center text-xs font-black text-[#8C5B12]">
+                    顶级旗舰形态 ★★★
+                  </div>
+                )}
                 <button
-                  disabled={town.cash < upgradeCost}
                   onClick={() => {
-                    sfx.build();
-                    runAction(
-                      { action: "build", cellIndex: inspectedCell.cellIndex, kind: inspectedCell.kind },
-                      { cellIndex: inspectedCell.cellIndex, text: `Lv.${inspectedCell.level + 1}`, color: "#FDE047" }
-                    );
+                    sfx.click();
+                    const idx = inspectedCell.cellIndex;
+                    runAction({ action: "demolish", cellIndex: idx });
+                    setSelectedCell(null);
                   }}
-                  className="flex-1 rounded-xl border border-[#A66B14] bg-gradient-to-b from-[#F7BD4A] to-[#E29A21] py-2 text-xs font-black text-[#3A2405] disabled:opacity-45"
+                  className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-rose-700"
                 >
-                  升级 Lv.{inspectedCell.level + 1} · ¥{upgradeCost}
+                  <Trash2 className="h-4 w-4" />
                 </button>
-              ) : (
-                <div className="flex-1 rounded-xl border border-[#DFD1BA] bg-[#F7F0E2] py-2 text-center text-xs font-bold text-[#6E5E4F]">
-                  已满级
-                </div>
-              )}
-              <button
-                onClick={() => {
-                  sfx.click();
-                  const idx = inspectedCell.cellIndex;
-                  runAction({ action: "demolish", cellIndex: idx });
-                  setSelectedCell(null);
-                }}
-                className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-rose-700"
-              >
-                <Trash2 className="h-4 w-4" />
-              </button>
+              </div>
             </div>
           )}
         </div>

@@ -190,6 +190,8 @@ export function SunlitTownCanvas({
   const sparksRef = useRef<Spark[]>([]);
   const petalsRef = useRef<Petal[]>([]);
   const lastFxIdRef = useRef(0);
+  const prevLevelsRef = useRef<Record<number, number>>({});
+  const popAnimRef = useRef<Record<number, number>>({});
 
   const propsRef = useRef({
     town,
@@ -234,6 +236,21 @@ export function SunlitTownCanvas({
       };
     }
   }, []);
+
+  // Detect building upgrades / new builds to trigger a juicy spring-bounce animation!
+  useEffect(() => {
+    const prev = prevLevelsRef.current;
+    const next: Record<number, number> = {};
+    for (const c of town.grid) {
+      if (c.kind && c.level > 0) {
+        next[c.cellIndex] = c.level;
+        if (prev[c.cellIndex] !== undefined && c.level > prev[c.cellIndex]) {
+          popAnimRef.current[c.cellIndex] = 1.0;
+        }
+      }
+    }
+    prevLevelsRef.current = next;
+  }, [town.grid]);
 
   // Process incoming FX coin pops & confetti bursts
   useEffect(() => {
@@ -570,63 +587,304 @@ export function SunlitTownCanvas({
       tileH: number,
       z: number,
       level: number,
-      alpha = 1
+      alpha = 1,
+      cellIndex = -1
     ) => {
       const sprite = spritesRef.current[kind];
       ctx.save();
       ctx.globalAlpha = alpha;
 
+      // Spring-pop bounce on upgrade!
+      let popScale = 1;
+      let popLift = 0;
+      if (cellIndex >= 0 && popAnimRef.current[cellIndex] > 0) {
+        const p = popAnimRef.current[cellIndex];
+        popAnimRef.current[cellIndex] = Math.max(0, p - 0.035);
+        popScale = 1 + Math.sin(p * Math.PI) * 0.14;
+        popLift = Math.sin(p * Math.PI) * 9 * z;
+      }
+
+      const isUpgraded2 = alpha === 1 && level === 2;
+      const isUpgraded3 = alpha === 1 && level >= 3;
+      const terraceLift = isUpgraded3 ? 7.5 * z : isUpgraded2 ? 4 * z : 0;
+      const tierScale = isUpgraded3 ? 1.13 : isUpgraded2 ? 1.06 : 1.0;
+
       // Ground contact shadow right under the cobblestone plinth
-      ctx.fillStyle = "rgba(38, 56, 36, 0.22)";
-      drawIsoDiamond(ctx, px + 3 * z, py + 4 * z, tileW * 0.96, tileH * 0.96);
+      ctx.fillStyle = isUpgraded3
+        ? "rgba(42, 46, 28, 0.28)"
+        : "rgba(38, 56, 36, 0.22)";
+      drawIsoDiamond(
+        ctx,
+        px + 3 * z,
+        py + 4 * z,
+        tileW * (isUpgraded3 ? 1.03 : 0.96),
+        tileH * (isUpgraded3 ? 1.03 : 0.96)
+      );
       ctx.fill();
 
+      // Lv.2 & Lv.3 Architectural Raised Terrace Pedestals (visible structural upgrade!)
+      if (isUpgraded2 || isUpgraded3) {
+        const hw = tileW * (isUpgraded3 ? 0.51 : 0.485);
+        const hh = tileH * (isUpgraded3 ? 0.51 : 0.485);
+        const topY = py + tileH * 0.5 - hh;
+        const midY = py + tileH * 0.5;
+        const botY = py + tileH * 0.5 + hh;
+
+        // Left stone/marble riser face
+        ctx.beginPath();
+        ctx.moveTo(px - hw, midY - terraceLift);
+        ctx.lineTo(px, botY - terraceLift);
+        ctx.lineTo(px, botY + 2 * z);
+        ctx.lineTo(px - hw, midY + 2 * z);
+        ctx.closePath();
+        ctx.fillStyle = isUpgraded3 ? "#EAE0CC" : "#D4C6AE";
+        ctx.fill();
+        ctx.strokeStyle = isUpgraded3 ? "#C49732" : "#9E8A6E";
+        ctx.lineWidth = isUpgraded3 ? 1.4 * z : 1.0 * z;
+        ctx.stroke();
+
+        // Right stone/marble riser face
+        ctx.beginPath();
+        ctx.moveTo(px + hw, midY - terraceLift);
+        ctx.lineTo(px, botY - terraceLift);
+        ctx.lineTo(px, botY + 2 * z);
+        ctx.lineTo(px + hw, midY + 2 * z);
+        ctx.closePath();
+        ctx.fillStyle = isUpgraded3 ? "#D5C7AE" : "#BFB095";
+        ctx.fill();
+        ctx.stroke();
+
+        // Lv.3 Golden royal trim band & sunlit aura around the terrace!
+        if (isUpgraded3) {
+          ctx.beginPath();
+          ctx.moveTo(px - hw, midY - terraceLift * 0.45);
+          ctx.lineTo(px, botY - terraceLift * 0.45);
+          ctx.lineTo(px + hw, midY - terraceLift * 0.45);
+          ctx.strokeStyle = "#F5BE42";
+          ctx.lineWidth = 2.1 * z;
+          ctx.stroke();
+
+          // Warm golden flagship floor glow
+          const glow = ctx.createRadialGradient(
+            px,
+            midY - terraceLift,
+            tileW * 0.1,
+            px,
+            midY - terraceLift,
+            tileW * 0.58
+          );
+          glow.addColorStop(0, "rgba(253, 224, 71, 0.24)");
+          glow.addColorStop(1, "rgba(253, 224, 71, 0)");
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.ellipse(px, midY - terraceLift, tileW * 0.58, tileH * 0.62, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+
+        // Top terrace deck
+        drawIsoDiamond(ctx, px, topY - terraceLift, hw * 2, hh * 2);
+        ctx.fillStyle = isUpgraded3 ? "#FBF6EA" : "#EDE4D3";
+        ctx.fill();
+        ctx.strokeStyle = isUpgraded3 ? "#D4A439" : "#B8A88E";
+        ctx.lineWidth = 1.1 * z;
+        ctx.stroke();
+      }
+
       if (sprite && sprite.complete && sprite.naturalWidth > 0) {
-        const size = tileW * (SPRITE_SCALE[kind] ?? 1.07);
+        const size = tileW * (SPRITE_SCALE[kind] ?? 1.07) * tierScale * popScale;
         const drawX = px - size / 2;
-        const drawY = py + tileH + 3.5 * z - size * 0.985;
+        const drawY =
+          py + tileH + 3.5 * z - terraceLift - popLift - size * 0.985;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(sprite, drawX, drawY, size, size);
 
-        // Subtle animated life on top of the 3D miniature!
-        if (alpha === 1) {
-          if (kind === "cafe" || kind === "bakery" || kind === "ramen") {
-            const puff = (t * 0.55 + px * 0.01) % 1;
-            const stX =
-              kind === "bakery"
-                ? px + size * 0.25
-                : kind === "ramen"
-                ? px - size * 0.08
-                : px;
-            const stY =
-              kind === "bakery"
-                ? drawY + size * 0.1
-                : drawY + size * 0.08;
-            ctx.fillStyle = `rgba(255, 252, 245, ${(1 - puff) * 0.52})`;
+        // Lv.3 Cinema dual golden premiere searchlights behind roofline!
+        if (isUpgraded3 && kind === "cinema") {
+          ctx.save();
+          const sweepA = Math.sin(t * 1.6) * 0.28;
+          const sweepB = -Math.sin(t * 1.6 + 0.9) * 0.28;
+          for (const [bx, ang] of [
+            [px - size * 0.18, -0.35 + sweepA],
+            [px + size * 0.18, 0.35 + sweepB],
+          ]) {
+            const by = drawY + size * 0.24;
+            const beamLen = size * 0.72;
+            const tipX = bx + Math.sin(ang) * beamLen;
+            const tipY = by - Math.cos(ang) * beamLen;
+            const bGrad = ctx.createLinearGradient(bx, by, tipX, tipY);
+            bGrad.addColorStop(0, "rgba(254, 240, 138, 0.45)");
+            bGrad.addColorStop(1, "rgba(254, 240, 138, 0)");
+            ctx.fillStyle = bGrad;
             ctx.beginPath();
-            ctx.arc(
-              stX + Math.sin(t * 2 + puff * 4) * 3 * z,
-              stY - puff * 18 * z,
-              (2.6 + puff * 3.8) * z,
-              0,
-              Math.PI * 2
-            );
+            ctx.moveTo(bx - 3 * z, by);
+            ctx.lineTo(bx + 3 * z, by);
+            ctx.lineTo(tipX + 18 * z, tipY);
+            ctx.lineTo(tipX - 18 * z, tipY);
+            ctx.closePath();
             ctx.fill();
           }
+          ctx.restore();
+        }
 
-          // Subtle prestige golden star badge for upgraded Lv.2 / Lv.3 buildings
-          if (level >= 2) {
-            const stars = "★".repeat(level);
-            const badgeY = drawY + size * 0.12;
-            ctx.font = `700 ${Math.round(9.5 * z)}px ui-sans-serif, system-ui, sans-serif`;
-            const bw = ctx.measureText(stars).width + 10 * z;
-            const bh = 14 * z;
-            ctx.fillStyle = "rgba(58, 45, 34, 0.82)";
+        ctx.drawImage(sprite, drawX, drawY, size, size);
+
+        // Subtle animated life & Lv.2 / Lv.3 Architectural Adornments on top of the 3D miniature!
+        if (alpha === 1) {
+          // Rising warm culinary steam (richer & double-plume at Lv.2/Lv.3!)
+          if (kind === "cafe" || kind === "bakery" || kind === "ramen") {
+            const plumes = level >= 2 ? 2 : 1;
+            for (let pi = 0; pi < plumes; pi++) {
+              const puff = (t * 0.55 + px * 0.01 + pi * 0.48) % 1;
+              const stX =
+                kind === "bakery"
+                  ? px + size * 0.24
+                  : kind === "ramen"
+                  ? px - size * 0.07
+                  : px;
+              const stY =
+                kind === "bakery"
+                  ? drawY + size * 0.11
+                  : drawY + size * 0.09;
+              ctx.fillStyle =
+                isUpgraded3
+                  ? `rgba(255, 248, 220, ${(1 - puff) * 0.62})`
+                  : `rgba(255, 252, 245, ${(1 - puff) * 0.52})`;
+              ctx.beginPath();
+              ctx.arc(
+                stX + Math.sin(t * 2.2 + puff * 4 + pi) * 3.5 * z,
+                stY - puff * 20 * z,
+                (2.6 + puff * 4.2) * z,
+                0,
+                Math.PI * 2
+              );
+              ctx.fill();
+            }
+          }
+
+          // Lv.2 & Lv.3 Warm Glowing Brass Corner Lanterns on front terrace corners
+          if (isUpgraded2 || isUpgraded3) {
+            const lampPulse = 0.78 + 0.22 * Math.sin(t * 4 + px * 0.05);
+            const corners = [
+              [px - tileW * 0.41, py + tileH * 0.52 - terraceLift],
+              [px + tileW * 0.41, py + tileH * 0.52 - terraceLift],
+              [px, py + tileH * 0.94 - terraceLift],
+            ];
+            for (const [lx, ly] of corners) {
+              // Tiny dark brass post
+              ctx.strokeStyle = "#5C4329";
+              ctx.lineWidth = 1.6 * z;
+              ctx.beginPath();
+              ctx.moveTo(lx, ly);
+              ctx.lineTo(lx, ly - 7 * z);
+              ctx.stroke();
+              // Warm lantern halo
+              ctx.fillStyle = `rgba(253, 224, 71, ${0.42 * lampPulse})`;
+              ctx.beginPath();
+              ctx.arc(lx, ly - 8 * z, 5.2 * z, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#FFF7CC";
+              ctx.beginPath();
+              ctx.arc(lx, ly - 8 * z, 2.0 * z, 0, Math.PI * 2);
+              ctx.fill();
+            }
+
+            // Festive swaying pennant bunting along the upper eaves (Lv.2 coral-cream / Lv.3 royal gold-crimson!)
+            const yEave = drawY + size * 0.42;
+            const leftX = px - size * 0.26;
+            const rightX = px + size * 0.26;
+            const sag = 7 * z + Math.sin(t * 3 + px) * 1.1 * z;
+            ctx.strokeStyle = isUpgraded3 ? "#D97706" : "#8A6342";
+            ctx.lineWidth = 1.1 * z;
             ctx.beginPath();
-            ctx.roundRect(px - bw / 2, badgeY - bh / 2, bw, bh, 7 * z);
+            ctx.moveTo(leftX, yEave);
+            ctx.quadraticCurveTo(px, yEave + sag, rightX, yEave);
+            ctx.stroke();
+
+            const flagColors = isUpgraded3
+              ? ["#DC2626", "#F59E0B", "#FFFBEB", "#F59E0B", "#DC2626"]
+              : ["#E06D53", "#FBBF24", "#FFFDF7", "#38BDF8", "#E06D53"];
+            for (let fi = 0; fi < 5; fi++) {
+              const u = (fi + 1) / 6;
+              const fx = leftX + (rightX - leftX) * u;
+              const fy = yEave + 4 * u * (1 - u) * sag;
+              ctx.fillStyle = flagColors[fi];
+              ctx.beginPath();
+              ctx.moveTo(fx - 2.6 * z, fy);
+              ctx.lineTo(fx + 2.6 * z, fy);
+              ctx.lineTo(fx, fy + 5.2 * z);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+
+          // Lv.3 Flagship Rooftop Pennant Flags & Floating Golden Prestige Sparkles!
+          if (isUpgraded3) {
+            // Fluttering golden-crimson flagship spire pennant at rooftop apex
+            const poleX =
+              kind === "boutique" || kind === "bookstore"
+                ? px
+                : px + size * 0.16;
+            const poleBaseY = drawY + size * 0.17;
+            const wave = Math.sin(t * 5.2 + px) * 2.2 * z;
+            ctx.strokeStyle = "#B45309";
+            ctx.lineWidth = 1.8 * z;
+            ctx.beginPath();
+            ctx.moveTo(poleX, poleBaseY);
+            ctx.lineTo(poleX, poleBaseY - 15 * z);
+            ctx.stroke();
+
+            ctx.fillStyle =
+              kind === "bookstore"
+                ? "#0D9488"
+                : kind === "cafe"
+                ? "#D97706"
+                : "#DC2626";
+            ctx.beginPath();
+            ctx.moveTo(poleX, poleBaseY - 15 * z);
+            ctx.lineTo(poleX + 13 * z, poleBaseY - 12 * z + wave);
+            ctx.lineTo(poleX, poleBaseY - 8.5 * z);
+            ctx.closePath();
             ctx.fill();
-            ctx.fillStyle = "#FCD34D";
+
+            // 3 Gentle rising golden sparkle motes around Lv.3 flagship
+            for (let si = 0; si < 3; si++) {
+              const spPhase = (t * 0.45 + si * 0.33 + px * 0.01) % 1;
+              const sx = px + Math.sin(si * 2.2 + t * 1.4) * size * 0.3;
+              const sy = drawY + size * (0.65 - spPhase * 0.5);
+              const sa = Math.sin(spPhase * Math.PI) * 0.9;
+              ctx.fillStyle = `rgba(253, 224, 71, ${sa})`;
+              const sr = 2.6 * z;
+              ctx.beginPath();
+              ctx.moveTo(sx, sy - sr);
+              ctx.lineTo(sx + sr * 0.45, sy - sr * 0.45);
+              ctx.lineTo(sx + sr, sy);
+              ctx.lineTo(sx + sr * 0.45, sy + sr * 0.45);
+              ctx.lineTo(sx, sy + sr);
+              ctx.lineTo(sx - sr * 0.45, sy + sr * 0.45);
+              ctx.lineTo(sx - sr, sy);
+              ctx.lineTo(sx - sr * 0.45, sy - sr * 0.45);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+
+          // Crisp prestige star badge for upgraded Lv.2 / Lv.3 buildings
+          if (level >= 2) {
+            const stars = isUpgraded3 ? "★★★" : "★★";
+            const badgeY = drawY + size * 0.08;
+            ctx.font = `800 ${Math.round(9.5 * z)}px ui-sans-serif, system-ui, sans-serif`;
+            const bw = ctx.measureText(stars).width + 12 * z;
+            const bh = 15 * z;
+            ctx.fillStyle = isUpgraded3
+              ? "rgba(120, 53, 15, 0.92)"
+              : "rgba(58, 45, 34, 0.84)";
+            ctx.strokeStyle = isUpgraded3 ? "#FCD34D" : "rgba(252, 211, 77, 0.55)";
+            ctx.lineWidth = isUpgraded3 ? 1.4 * z : 0.9 * z;
+            ctx.beginPath();
+            ctx.roundRect(px - bw / 2, badgeY - bh / 2, bw, bh, 7.5 * z);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = "#FDE047";
             ctx.textAlign = "center";
             ctx.textBaseline = "middle";
             ctx.fillText(stars, px, badgeY + 0.5);
@@ -1002,7 +1260,8 @@ export function SunlitTownCanvas({
               tileH,
               z,
               cell.level,
-              1
+              1,
+              idx
             );
 
             if (idx === hovered || idx === selCell) {
