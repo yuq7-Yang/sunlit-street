@@ -430,6 +430,7 @@ export function SunlitTownCanvas({
     };
 
     const onMouseUp = (e: MouseEvent) => {
+      if (!dragRef.current.down) return;
       const wasDragged = dragRef.current.moved;
       dragRef.current.down = false;
       if (wasDragged) return;
