@@ -3,6 +3,8 @@ import {
   AlertTriangle,
   Award,
   Check,
+  ChevronDown,
+  ChevronUp,
   FastForward,
   HelpCircle,
   Landmark,
@@ -116,6 +118,8 @@ export function H5GameApp() {
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [dayReceipt, setDayReceipt] = useState<DayReportDTO | null>(null);
   const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
+  const [topCollapsed, setTopCollapsed] = useState<boolean>(false);
+  const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
     try {
       const acc = taptapBridge.getActiveAccount();
@@ -455,12 +459,18 @@ export function H5GameApp() {
           if (nextLandTier) setDrawer("expand");
         }}
         onZoomChange={setZoom}
+        onMapInteract={() => {
+          setTopCollapsed(true);
+          setDockCollapsed(true);
+        }}
       />
 
-      {/* TOP BAR WITH SAFE-AREA SUPPORT */}
+      {/* COLLAPSIBLE TOP BAR WITH SAFE-AREA SUPPORT */}
       <header className="h5-safe-top pointer-events-none fixed inset-x-0 top-0 z-20">
         <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
-          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-3 py-1.5 shadow-[0_8px_22px_rgba(45,35,24,0.14),0_2px_0_rgba(142,117,89,0.4)] backdrop-blur-md">
+          {!topCollapsed ? (
+            <div className="flex flex-col items-center">
+              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-3 py-1.5 shadow-[0_8px_22px_rgba(45,35,24,0.14),0_2px_0_rgba(142,117,89,0.4)] backdrop-blur-md">
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
               <div className="flex items-center gap-1.5 border-r border-[#E2D4BC] pr-2.5">
                 <span className="text-sm font-black tracking-tight text-[#3A2D22]">
@@ -638,6 +648,40 @@ export function H5GameApp() {
               </button>
             </div>
           </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setTopCollapsed(true);
+                }}
+                title="收起顶栏"
+                className="pointer-events-auto -mt-px flex items-center gap-1 rounded-b-xl border border-t-0 border-[#8E7559]/55 bg-[#FFFBF2]/92 px-3 py-0.5 text-[10px] font-bold text-[#6E5E4F] shadow-sm backdrop-blur-md"
+              >
+                <ChevronUp className="h-3 w-3" />
+                收起
+              </button>
+            </div>
+          ) : (
+            <div className="flex justify-center">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setTopCollapsed(false);
+                }}
+                title="展开顶栏"
+                className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#8E7559]/65 bg-[#FFFBF2]/92 px-3.5 py-1 text-xs font-bold text-[#3A2D22] shadow-md backdrop-blur-md"
+              >
+                <span className="font-mono font-black text-[#2A7B4F]">
+                  ¥{town.cash.toLocaleString()}
+                </span>
+                <span className="text-[#C8B89D]">·</span>
+                <span className="text-[11px] text-[#5B4D40]">第{town.day}天</span>
+                <ChevronDown className="h-3.5 w-3.5 text-[#9C6514]" />
+              </button>
+            </div>
+          )}
 
           <div className="flex items-start justify-between gap-2 px-0.5">
             {currentMilestone ? (
@@ -934,9 +978,9 @@ export function H5GameApp() {
         </div>
       )}
 
-      {/* BOTTOM 3D BUILD DOCK WITH SAFE AREA */}
+      {/* COLLAPSIBLE BOTTOM 3D BUILD DOCK WITH SAFE AREA */}
       <div className="h5-safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center gap-1.5">
-        {hoveredDock && (
+        {!dockCollapsed && hoveredDock && (
           <div className="rounded-xl border border-[#8E7559]/60 bg-[#FFFBF2]/95 px-4 py-1.5 text-center shadow-md">
             <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#3A2D22]">
               <span>{TILES[hoveredDock].name}</span>
@@ -948,44 +992,73 @@ export function H5GameApp() {
           </div>
         )}
 
-        <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#8E7559]/65 bg-[#FFFBF2]/92 p-1.5 shadow-[0_10px_28px_rgba(45,35,24,0.16)] backdrop-blur-md">
-          {dockKinds.map((kind) => {
-            const def = TILES[kind];
-            const isArmed = armedKind === kind;
-            const affordable = town.cash >= def.buildCost;
-            return (
-              <button
-                key={kind}
-                type="button"
-                onMouseEnter={() => setHoveredDock(kind)}
-                onMouseLeave={() => setHoveredDock(null)}
-                onClick={() => {
-                  sfx.click();
-                  setArmedKind(isArmed ? null : kind);
-                }}
-                className={`flex w-[70px] shrink-0 flex-col items-center rounded-xl border p-1 transition-all sm:w-[82px] ${
-                  isArmed
-                    ? "border-[#A66B14] bg-[#FCECC8] -translate-y-1 shadow-md"
-                    : affordable
-                    ? "border-[#E5D7BF] bg-[#FAF3E6]/90 hover:border-[#9E8262]"
-                    : "border-[#E8DEC9] bg-[#F3ECE0] opacity-55"
-                }`}
-              >
-                <TownThumbIcon kind={kind} size={44} />
-                <span className="mt-0.5 truncate text-[10px] font-bold text-[#3A2D22]">
-                  {def.shortName}
-                </span>
-                <span
-                  className={`font-mono text-[10px] font-bold ${
-                    affordable ? "text-[#2A7B4F]" : "text-[#B8453B]"
-                  }`}
-                >
-                  {def.buildCost > 0 ? `¥${def.buildCost}` : "地标"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+        {!dockCollapsed ? (
+          <div className="flex max-w-full flex-col items-center">
+            <button
+              type="button"
+              onClick={() => {
+                sfx.click();
+                setDockCollapsed(true);
+              }}
+              title="收起建筑栏"
+              className="pointer-events-auto -mb-px flex items-center gap-1 rounded-t-xl border border-b-0 border-[#8E7559]/55 bg-[#FFFBF2]/92 px-3 py-0.5 text-[10px] font-bold text-[#6E5E4F] shadow-sm backdrop-blur-md"
+            >
+              <ChevronDown className="h-3 w-3" />
+              收起
+            </button>
+            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#8E7559]/65 bg-[#FFFBF2]/92 p-1.5 shadow-[0_10px_28px_rgba(45,35,24,0.16)] backdrop-blur-md">
+              {dockKinds.map((kind) => {
+                const def = TILES[kind];
+                const isArmed = armedKind === kind;
+                const affordable = town.cash >= def.buildCost;
+                return (
+                  <button
+                    key={kind}
+                    type="button"
+                    onMouseEnter={() => setHoveredDock(kind)}
+                    onMouseLeave={() => setHoveredDock(null)}
+                    onClick={() => {
+                      sfx.click();
+                      setArmedKind(isArmed ? null : kind);
+                    }}
+                    className={`flex w-[70px] shrink-0 flex-col items-center rounded-xl border p-1 transition-all sm:w-[82px] ${
+                      isArmed
+                        ? "border-[#A66B14] bg-[#FCECC8] -translate-y-1 shadow-md"
+                        : affordable
+                        ? "border-[#E5D7BF] bg-[#FAF3E6]/90 hover:border-[#9E8262]"
+                        : "border-[#E8DEC9] bg-[#F3ECE0] opacity-55"
+                    }`}
+                  >
+                    <TownThumbIcon kind={kind} size={44} />
+                    <span className="mt-0.5 truncate text-[10px] font-bold text-[#3A2D22]">
+                      {def.shortName}
+                    </span>
+                    <span
+                      className={`font-mono text-[10px] font-bold ${
+                        affordable ? "text-[#2A7B4F]" : "text-[#B8453B]"
+                      }`}
+                    >
+                      {def.buildCost > 0 ? `¥${def.buildCost}` : "地标"}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            onClick={() => {
+              sfx.click();
+              setDockCollapsed(false);
+            }}
+            title="展开建筑栏"
+            className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-[#8E7559]/65 bg-[#FFFBF2]/92 px-4 py-1.5 text-xs font-black text-[#3A2D22] shadow-md backdrop-blur-md"
+          >
+            <ChevronUp className="h-3.5 w-3.5 text-[#9C6514]" />
+            建造
+          </button>
+        )}
       </div>
 
       {/* TOWN EVENT MODAL */}

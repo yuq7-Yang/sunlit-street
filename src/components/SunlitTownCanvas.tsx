@@ -157,6 +157,7 @@ export function SunlitTownCanvas({
   onCancelArmed,
   onRequestExpand,
   onZoomChange,
+  onMapInteract,
 }: {
   town: TownDTO;
   theme: TownThemeId;
@@ -170,6 +171,7 @@ export function SunlitTownCanvas({
   onCancelArmed: () => void;
   onRequestExpand: () => void;
   onZoomChange: (nextZoom: number) => void;
+  onMapInteract?: () => void;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<Partial<Record<TileKind, HTMLImageElement>>>({});
@@ -201,6 +203,7 @@ export function SunlitTownCanvas({
     onCancelArmed,
     onRequestExpand,
     onZoomChange,
+    onMapInteract,
   });
   useEffect(() => {
     propsRef.current = {
@@ -215,6 +218,7 @@ export function SunlitTownCanvas({
       onCancelArmed,
       onRequestExpand,
       onZoomChange,
+      onMapInteract,
     };
   });
 
@@ -384,6 +388,9 @@ export function SunlitTownCanvas({
         const dx = e.clientX - dragRef.current.startX;
         const dy = e.clientY - dragRef.current.startY;
         if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+          if (!dragRef.current.moved) {
+            propsRef.current.onMapInteract?.();
+          }
           dragRef.current.moved = true;
           panRef.current = {
             x: Math.max(-520, Math.min(520, dragRef.current.origPanX + dx)),
@@ -438,6 +445,7 @@ export function SunlitTownCanvas({
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
+      propsRef.current.onMapInteract?.();
       const delta = e.deltaY < 0 ? 0.1 : -0.1;
       const next = Math.max(
         0.65,
@@ -474,6 +482,9 @@ export function SunlitTownCanvas({
         const dy = touch.clientY - dragRef.current.startY;
         if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
           e.preventDefault();
+          if (!dragRef.current.moved) {
+            propsRef.current.onMapInteract?.();
+          }
           dragRef.current.moved = true;
           panRef.current = {
             x: Math.max(-520, Math.min(520, dragRef.current.origPanX + dx)),
