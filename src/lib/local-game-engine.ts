@@ -19,9 +19,10 @@ import {
 import type {
   CellAnalysisDTO,
   DayReportDTO,
-  TownAnalysisDTO,
   TownDTO,
 } from "@/components/types";
+
+type TownAnalysisDTO = TownDTO["analysis"];
 
 export interface LocalLogEntry {
   id: string;
@@ -798,6 +799,7 @@ export function applyLocalAction(
           cellIndex: c.cellIndex,
           name: TILES[c.kind!].shortName,
           revenue: c.projectedRevenue,
+          mood: c.mood,
         })),
       newlyCompleted: newly.map((m) => ({
         id: m.id,

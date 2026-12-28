@@ -11,6 +11,9 @@ const eslintConfig = defineConfig([
     ".next/**",
     "out/**",
     "build/**",
+    "h5-dist/**",
+    ".taptap/**",
+    "src/lib/taptap-constants.js",
     "next-env.d.ts",
   ]),
 ]);

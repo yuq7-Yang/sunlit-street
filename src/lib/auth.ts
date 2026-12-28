@@ -219,3 +219,88 @@ export function authenticatePlayer(
     activeTheme: row.active_theme,
   };
 }
+
+// Strict per-openid TapTap player isolation: each TapTap openId maps to its own isolated user & town record.
+export function findOrCreateTapTapPlayer(params: {
+  openId: string;
+  nickName?: string;
+}): AuthUser {
+  const openId = params.openId.trim();
+  if (!openId) throw new Error("无效的 TapTap openid");
+  const syntheticEmail = `tap_${openId.toLowerCase()}@taptap.openid`;
+
+  return withTransaction((db) => {
+    const existing = db
+      .prepare(
+        `SELECT id, username, email, role, credits, active_theme
+         FROM users WHERE email = ?`
+      )
+      .get(syntheticEmail) as
+      | {
+          id: string;
+          username: string;
+          email: string;
+          role: "player" | "admin";
+          credits: number;
+          active_theme: TownThemeId;
+        }
+      | undefined;
+
+    if (existing) {
+      return {
+        id: existing.id,
+        username: existing.username,
+        email: existing.email,
+        role: existing.role,
+        credits: existing.credits,
+        activeTheme: existing.active_theme,
+      };
+    }
+
+    const rawNick = (params.nickName || "TapTap玩家").trim().slice(0, 18);
+    let username = rawNick || "TapTap玩家";
+    const dup = db
+      .prepare("SELECT id FROM users WHERE username = ?")
+      .get(username);
+    if (dup) {
+      username = `${username.slice(0, 14)}_${openId.slice(-4)}`;
+    }
+
+    const userId = `tap_${crypto.randomBytes(8).toString("hex")}`;
+    const townId = `twn_${crypto.randomBytes(8).toString("hex")}`;
+    const now = new Date().toISOString();
+    const initialTokens = 30;
+
+    db.prepare(
+      `INSERT INTO users (id, username, email, password_hash, role, credits, active_theme, created_at)
+       VALUES (?, ?, ?, ?, 'player', ?, 'daylight', ?)`
+    ).run(
+      userId,
+      username,
+      syntheticEmail,
+      hashPassword(crypto.randomBytes(16).toString("hex")),
+      initialTokens,
+      now
+    );
+
+    db.prepare(
+      `INSERT INTO towns (id, user_id, name, day, cash, reputation, weather, land_tier, festival_active, monument_unlocked, grid_json, completed_milestones_json, unlocked_themes_json, net_worth, updated_at)
+       VALUES (?, ?, ?, 1, 4200, 65, 'sunny', 0, 0, 0, ?, '[]', '["daylight"]', 7200, ?)`
+    ).run(
+      townId,
+      userId,
+      "晴空一番街",
+      JSON.stringify(createStarterTownGrid()),
+      now
+    );
+
+    return {
+      id: userId,
+      username,
+      email: syntheticEmail,
+      role: "player",
+      credits: initialTokens,
+      activeTheme: "daylight",
+    };
+  });
+}

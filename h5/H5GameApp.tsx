@@ -2,8 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Award,
+  Check,
   FastForward,
   Landmark,
+  LogOut,
   Maximize2,
   Palette,
   Pause,
@@ -11,12 +13,14 @@ import {
   Plus,
   RotateCcw,
   ScrollText,
+  ShieldCheck,
   Sparkles,
   Star,
   Store,
   Ticket,
   Trash2,
   Trophy,
+  UserCircle2,
   UserPlus,
   Users,
   Volume2,
@@ -48,6 +52,7 @@ import {
 import {
   detectTapCapabilities,
   taptapBridge,
+  type AccountProfile,
   type TapAchievementKey,
 } from "@/lib/taptap-bridge";
 import { SunlitTownCanvas, type TownFxEvent } from "@/components/SunlitTownCanvas";
@@ -55,7 +60,13 @@ import { TownThumbIcon } from "@/components/TownThumbIcon";
 import type { DayReportDTO } from "@/components/types";
 import { sfx } from "@/lib/sfx";
 
-type OverlayDrawer = null | "festival" | "leaderboard" | "achievements" | "expand";
+type OverlayDrawer =
+  | null
+  | "festival"
+  | "leaderboard"
+  | "achievements"
+  | "expand"
+  | "account";
 
 const ACHIEVEMENT_LIST: { id: TapAchievementKey; title: string; desc: string }[] = [
   { id: "ms_shops_5", title: "初露锋芒", desc: "在步行街旁开满 5 家营业店铺" },
@@ -66,13 +77,30 @@ const ACHIEVEMENT_LIST: { id: TapAchievementKey; title: string; desc: string }[]
   { id: "ms_profit_2500", title: "日进斗金", desc: "单日净赚突破 ¥2,500" },
 ];
 
+function loadOrCreateSaveForAccount(profile: AccountProfile): LocalSaveState {
+  const existing = taptapBridge.loadLocal<LocalSaveState>(profile.accountId);
+  if (existing && Array.isArray(existing.grid) && existing.grid.length === 100) {
+    return { ...existing, ownerName: profile.nickName || existing.ownerName };
+  }
+  const fresh = createInitialLocalSave();
+  fresh.ownerName = profile.nickName || fresh.ownerName;
+  taptapBridge.saveLocal(fresh, profile.accountId);
+  return fresh;
+}
+
 export function H5GameApp() {
-  const [save, setSave] = useState<LocalSaveState>(() => {
-    const existing = taptapBridge.loadLocal<LocalSaveState>();
-    return existing && Array.isArray(existing.grid) && existing.grid.length === 100
-      ? existing
-      : createInitialLocalSave();
-  });
+  const [account, setAccount] = useState<AccountProfile>(() =>
+    taptapBridge.init()
+  );
+  const [knownAccounts, setKnownAccounts] = useState<AccountProfile[]>(() =>
+    taptapBridge.listKnownAccounts()
+  );
+  const [newSlotName, setNewSlotName] = useState("");
+  const [loginBusy, setLoginBusy] = useState(false);
+
+  const [save, setSave] = useState<LocalSaveState>(() =>
+    loadOrCreateSaveForAccount(taptapBridge.getActiveAccount())
+  );
 
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [armedKind, setArmedKind] = useState<TileKind | null>(null);
@@ -94,14 +122,18 @@ export function H5GameApp() {
     saveRef.current = save;
   }, [save]);
 
-  // Initialize TapTap services & pull cloud save safely on startup
+  // Initialize TapTap services, verify session & pull active account's cloud save safely
   useEffect(() => {
     sessionStartRef.current = Date.now();
     taptapBridge.init();
+    taptapBridge.checkSessionOnStartup((validProfile) => {
+      setAccount(validProfile);
+      setKnownAccounts(taptapBridge.listKnownAccounts());
+    });
     taptapBridge.syncCloudOnStartup<LocalSaveState>(saveRef.current, (cloudSave) => {
       if (Array.isArray(cloudSave.grid) && cloudSave.grid.length === 100) {
         setSave(cloudSave);
-        setToast({ type: "ok", text: "已从云存档同步最新街区进度" });
+        setToast({ type: "ok", text: "已从 TapTap 云存档同步当前账号进度" });
       }
     });
   }, []);
@@ -255,16 +287,88 @@ export function H5GameApp() {
     }
   }
 
+  function activateProfile(profile: AccountProfile, message: string) {
+    setAccount(profile);
+    setKnownAccounts(taptapBridge.listKnownAccounts());
+    const isolated = loadOrCreateSaveForAccount(profile);
+    setSave(isolated);
+    setSelectedCell(null);
+    setArmedKind(null);
+    setDayReceipt(null);
+    setToast({ type: "ok", text: message });
+    if (profile.provider === "taptap") {
+      taptapBridge.syncCloudOnStartup<LocalSaveState>(isolated, (cloudSave) => {
+        if (Array.isArray(cloudSave.grid) && cloudSave.grid.length === 100) {
+          setSave(cloudSave);
+          setToast({ type: "ok", text: `已同步「${profile.nickName}」的 TapTap 云存档` });
+        }
+      });
+    }
+  }
+
+  async function handleTapTapOneClickLogin() {
+    sfx.click();
+    setLoginBusy(true);
+    setToast(null);
+    try {
+      const authEndpoint =
+        (import.meta as unknown as { env?: Record<string, string> }).env
+          ?.VITE_TAPTAP_AUTH_ENDPOINT || undefined;
+      const res = await taptapBridge.loginWithTapTap(authEndpoint);
+      if (!res.ok || !res.profile) {
+        sfx.alert();
+        setToast({
+          type: "err",
+          text: res.error || "请在 TapTap 客户端内使用官方一键登录",
+        });
+        return;
+      }
+      sfx.cycle();
+      activateProfile(
+        res.profile,
+        `TapTap 一键登录成功：欢迎 ${res.profile.nickName}`
+      );
+      setDrawer(null);
+    } finally {
+      setLoginBusy(false);
+    }
+  }
+
+  function handleSwitchKnownAccount(profile: AccountProfile) {
+    sfx.click();
+    const switched = taptapBridge.switchAccount(profile);
+    activateProfile(switched, `已切换至独立账号「${switched.nickName}」`);
+    setDrawer(null);
+  }
+
+  function handleCreateLocalAccount(e: React.FormEvent) {
+    e.preventDefault();
+    if (!newSlotName.trim()) return;
+    sfx.click();
+    const created = taptapBridge.createLocalAccount(newSlotName);
+    setNewSlotName("");
+    activateProfile(created, `已新建独立账号「${created.nickName}」并开启新街区`);
+    setDrawer(null);
+  }
+
+  function handleLogoutToGuest() {
+    sfx.click();
+    const guest = taptapBridge.logoutToGuest();
+    activateProfile(guest, "已退出当前账号，切回本地游客独立存档");
+    setDrawer(null);
+  }
+
   function handleRestartTown() {
     sfx.click();
     const fresh = createInitialLocalSave();
+    fresh.ownerName = account.nickName;
     setSave(fresh);
     setSelectedCell(null);
     setArmedKind(null);
     setDayReceipt(null);
     setDrawer(null);
-    taptapBridge.saveLocal(fresh);
-    setToast({ type: "ok", text: `已开启全新商店街「${fresh.townName}」` });
+    taptapBridge.saveLocal(fresh, account.accountId);
+    setToast({ type: "ok", text: `已为「${account.nickName}」开启全新商店街` });
   }
 
   const weatherDef = WEATHERS[town.weather] || WEATHERS.sunny;
@@ -470,6 +574,27 @@ export function H5GameApp() {
                 ) : (
                   <Volume2 className="h-4 w-4" />
                 )}
+              </button>
+
+              <button
+                onClick={() => {
+                  sfx.click();
+                  setDrawer("account");
+                }}
+                className={`flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-bold ${
+                  account.provider === "taptap"
+                    ? "border-[#15C5CE] bg-[#E6FAF9] text-[#0B777D]"
+                    : "border-[#DFD1BA] bg-[#F6EFE2] text-[#4A392B]"
+                }`}
+              >
+                <UserCircle2 className="h-3.5 w-3.5" />
+                <span className="max-w-[74px] truncate">
+                  {account.provider === "taptap"
+                    ? account.nickName
+                    : tapCaps.login
+                    ? "TapTap登录"
+                    : account.nickName}
+                </span>
               </button>
             </div>
           </div>
@@ -1099,6 +1224,136 @@ export function H5GameApp() {
                 </div>
               </div>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ACCOUNT & PER-USER ISOLATION MODAL (TAPTAP ONE-CLICK LOGIN) */}
+      {drawer === "account" && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2D2218]/45 p-4 backdrop-blur-sm"
+          onClick={() => setDrawer(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] w-full max-w-md space-y-4 overflow-y-auto rounded-2xl border border-[#8E7559] bg-[#FFFBF2] p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E5D9C5] pb-2.5">
+              <div className="flex items-center gap-2 text-base font-black text-[#3A2D22]">
+                <UserCircle2 className="h-4 w-4 text-[#9C6514]" />
+                账号登录与存档隔离
+              </div>
+              <button onClick={() => setDrawer(null)}>
+                <X className="h-4 w-4 text-[#7A6A5B]" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 rounded-xl border border-[#DFD1BA] bg-[#F7F0E2] p-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-[#6E5E4F]">当前账号</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="font-black text-[#3A2D22]">{account.nickName}</span>
+                  <span
+                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold ${
+                      account.provider === "taptap"
+                        ? "bg-[#DDF5F3] text-[#0E7C74]"
+                        : "bg-amber-100 text-amber-900"
+                    }`}
+                  >
+                    {account.provider === "taptap" ? "TapTap 官方" : "本地独立档"}
+                  </span>
+                </div>
+              </div>
+              <div className="flex items-center justify-between text-[11px] text-[#7D6D5E]">
+                <span>存档隔离空间</span>
+                <span className="font-mono">{account.accountId}</span>
+              </div>
+              <p className="text-[11px] text-[#6E5E4F]">
+                每个账号的街区布局、资金、庆典券、成就与账本完全独立存储，切换账号不会串档。
+              </p>
+            </div>
+
+            <button
+              type="button"
+              disabled={loginBusy}
+              onClick={handleTapTapOneClickLogin}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-[#0E8F85] bg-[#15C5CE] py-2.5 text-xs font-black text-white shadow-sm hover:brightness-105 disabled:opacity-50"
+            >
+              <ShieldCheck className="h-4 w-4" />
+              {loginBusy
+                ? "正在登录 TapTap..."
+                : account.provider === "taptap"
+                ? "重新校验 TapTap 官方登录"
+                : tapCaps.login
+                ? "TapTap 官方一键登录"
+                : "TapTap 官方一键登录（TapTap 客户端内生效）"}
+            </button>
+
+            <div className="space-y-2 text-xs">
+              <div className="font-bold text-[#4E3E30]">
+                本机独立存档切换（{knownAccounts.length}）
+              </div>
+              <div className="max-h-36 space-y-1.5 overflow-y-auto">
+                {knownAccounts.map((acc) => {
+                  const isCurrent = acc.accountId === account.accountId;
+                  return (
+                    <button
+                      key={acc.accountId}
+                      type="button"
+                      onClick={() => !isCurrent && handleSwitchKnownAccount(acc)}
+                      className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-left transition ${
+                        isCurrent
+                          ? "border-[#8AC497] bg-[#EAF7ED]"
+                          : "border-[#E5D9C5] bg-[#FAF4E8] hover:border-[#8E7559]"
+                      }`}
+                    >
+                      <div>
+                        <div className="font-bold text-[#3A2D22]">{acc.nickName}</div>
+                        <div className="font-mono text-[10px] text-[#7D6D5E]">
+                          {acc.provider === "taptap" ? "TapTap 账号" : "本地账号"} · {acc.accountId}
+                        </div>
+                      </div>
+                      {isCurrent ? (
+                        <span className="flex items-center gap-0.5 text-[10px] font-bold text-[#2A7B4F]">
+                          <Check className="h-3.5 w-3.5" />
+                          当前
+                        </span>
+                      ) : (
+                        <span className="text-[11px] font-bold text-[#9C6514]">切换</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <form onSubmit={handleCreateLocalAccount} className="flex gap-2 pt-1">
+                <input
+                  type="text"
+                  value={newSlotName}
+                  onChange={(e) => setNewSlotName(e.target.value)}
+                  placeholder="新建本地独立存档昵称..."
+                  maxLength={16}
+                  className="flex-1 rounded-xl border border-[#D4C2A5] bg-white px-3 py-1.5 text-xs text-[#3A2D22] outline-none focus:border-[#8E7559]"
+                />
+                <button
+                  type="submit"
+                  className="rounded-xl border border-[#A66B14] bg-[#F5BA46] px-3 py-1.5 text-xs font-black text-[#3A2405]"
+                >
+                  新建
+                </button>
+              </form>
+            </div>
+
+            {account.accountId !== "guest:default" && (
+              <button
+                type="button"
+                onClick={handleLogoutToGuest}
+                className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-[#D4C2A5] py-2 text-[11px] font-bold text-[#6E5E4F] hover:bg-[#F7F0E2]"
+              >
+                <LogOut className="h-3.5 w-3.5" />
+                退出当前账号（切回默认游客档）
+              </button>
+            )}
           </div>
         </div>
       )}

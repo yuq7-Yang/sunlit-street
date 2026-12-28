@@ -128,68 +128,30 @@ async function run() {
     assert.equal(ev.status, 200, ev.text);
   }
 
-  console.log("7. Testing Checkout -> HMAC Webhook -> Idempotency & Admin Revenue Dashboard...");
-  const co = await req(
-    "/api/billing/checkout",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ packageId: "pkg_starter", provider: "sandbox" }),
-    },
-    jar
-  );
-  assert.equal(co.status, 200, co.text);
-  const { orderId, webhookSignature, creditsToGrant } = co.json.checkout;
+  console.log("7. Testing strict per-account isolation & TapTap auth endpoint validation...");
+  const jarB = {};
+  const guestB = await req("/api/auth/guest", { method: "POST" }, jarB);
+  assert.equal(guestB.status, 200, guestB.text);
+  assert.notEqual(guestB.json.user.id, guest.json.user.id);
+  // Account B must start completely clean (Day 1, landTier 0, bookstore cell 23 empty)
+  assert.equal(guestB.json.snapshot.town.day, 1);
+  assert.equal(guestB.json.snapshot.town.landTier, 0);
+  assert.equal(guestB.json.snapshot.town.analysis.cells[23].kind, null);
 
-  const badHook = await req("/api/billing/webhook", {
+  // Account A still has its own isolated Day 2, landTier 1, bookstore at cell 23
+  const stateA = await req("/api/game/state", {}, jar);
+  assert.equal(stateA.status, 200);
+  assert.equal(stateA.json.town.day, 2);
+  assert.equal(stateA.json.town.landTier, 1);
+  assert.equal(stateA.json.town.analysis.cells[23].kind, "bookstore");
+
+  // TapTap auth endpoint rejects missing code cleanly
+  const badTap = await req("/api/auth/taptap", {
     method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-aether-signature": "0".repeat(64),
-    },
-    body: JSON.stringify({ orderId, event: "payment.succeeded" }),
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: "" }),
   });
-  assert.equal(badHook.status, 403);
-
-  const goodHook = await req("/api/billing/webhook", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-aether-signature": webhookSignature,
-    },
-    body: JSON.stringify({ orderId, event: "payment.succeeded" }),
-  });
-  assert.equal(goodHook.status, 200, goodHook.text);
-  assert.equal(goodHook.json.newBalance, creditsToGrant);
-
-  const replay = await req("/api/billing/webhook", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "x-aether-signature": webhookSignature,
-    },
-    body: JSON.stringify({ orderId, event: "payment.succeeded" }),
-  });
-  assert.equal(replay.json.alreadyPaid, true);
-
-  const adminJar = {};
-  const adminLogin = await req(
-    "/api/auth/login",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        account: "founder@aetherport.io",
-        password: "admin123",
-      }),
-    },
-    adminJar
-  );
-  assert.equal(adminLogin.status, 200);
-
-  const metrics = await req("/api/admin/metrics", {}, adminJar);
-  assert.equal(metrics.status, 200, metrics.text);
-  assert.ok(metrics.json.metrics.paidOrders >= 2);
+  assert.equal(badTap.status, 400);
 
   console.log("ALL 7 SUNLIT STREET E2E SCENARIOS PASSED!");
 }

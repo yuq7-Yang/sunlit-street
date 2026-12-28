@@ -4,8 +4,6 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Award,
-  BarChart3,
-  Coins,
   FastForward,
   Maximize2,
   Pause,
@@ -15,6 +13,7 @@ import {
   Sparkles,
   Star,
   Store,
+  Ticket,
   Trash2,
   UserCircle2,
   UserPlus,
@@ -39,17 +38,10 @@ import type { DayReportDTO, GameSnapshot } from "./types";
 import { SunlitTownCanvas, type TownFxEvent } from "./SunlitTownCanvas";
 import { TownThumbIcon } from "./TownThumbIcon";
 import { TownStorePanel } from "./TownStoreModal";
-import { RevenueDashboardPanel } from "./RevenueDashboardModal";
 import { AccountModal } from "./AccountModal";
 import { sfx } from "@/lib/sfx";
 
-type OverlayDrawer =
-  | null
-  | "store"
-  | "leaderboard"
-  | "admin"
-  | "expand"
-  | "account";
+type OverlayDrawer = null | "store" | "leaderboard" | "expand" | "account";
 
 export function GameWorkspace({
   snapshot,
@@ -329,7 +321,7 @@ export function GameWorkspace({
                 }}
                 className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50/90 px-2.5 py-1.5 font-mono text-xs font-bold text-amber-900 transition hover:bg-amber-100"
               >
-                <Coins className="h-3.5 w-3.5 text-amber-600" />
+                <Ticket className="h-3.5 w-3.5 text-amber-600" />
                 <span>{user.credits}</span>
               </button>
 
@@ -387,19 +379,6 @@ export function GameWorkspace({
                   <ZoomIn className="h-3.5 w-3.5" />
                 </button>
               </div>
-
-              {user.role === "admin" && (
-                <button
-                  onClick={() => {
-                    sfx.click();
-                    setDrawer("admin");
-                  }}
-                  className="flex items-center gap-1 rounded-xl bg-[#2A7B4F] px-2.5 py-1.5 text-xs font-bold text-white shadow-sm hover:brightness-105"
-                >
-                  <BarChart3 className="h-3.5 w-3.5" />
-                  <span className="hidden md:inline">营收</span>
-                </button>
-              )}
 
               <button
                 disabled={busy || Boolean(town.activeEvent)}
@@ -935,23 +914,20 @@ export function GameWorkspace({
         </div>
       )}
 
-      {/* STORE / LEADERBOARD / ADMIN DRAWERS */}
-      {(drawer === "store" ||
-        drawer === "leaderboard" ||
-        drawer === "admin") && (
+      {/* STORE / LEADERBOARD DRAWERS */}
+      {(drawer === "store" || drawer === "leaderboard") && (
         <div
           className="fixed inset-0 z-40 flex items-center justify-center bg-[#2D2218]/40 p-4 backdrop-blur-sm"
           onClick={() => setDrawer(null)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="max-h-[86vh] w-full max-w-6xl overflow-y-auto rounded-2xl border border-[#8E7559] bg-[#FFFBF2] p-5 shadow-2xl md:p-6"
+            className="max-h-[86vh] w-full max-w-4xl overflow-y-auto rounded-2xl border border-[#8E7559] bg-[#FFFBF2] p-5 shadow-2xl md:p-6"
           >
             <div className="mb-4 flex items-center justify-between border-b border-[#E5D9C5] pb-3">
               <div className="text-base font-black text-[#3A2D22]">
-                {drawer === "store" && "晴空庆典与点券商店"}
+                {drawer === "store" && "街区庆典阁"}
                 {drawer === "leaderboard" && "名街排行与每日账本"}
-                {drawer === "admin" && "营收与订单统计"}
               </div>
               <button
                 onClick={() => setDrawer(null)}
@@ -1047,12 +1023,6 @@ export function GameWorkspace({
                     )}
                   </div>
                 </div>
-              </div>
-            )}
-
-            {drawer === "admin" && user.role === "admin" && (
-              <div className="rounded-2xl bg-slate-950 p-4 text-slate-100">
-                <RevenueDashboardPanel />
               </div>
             )}
           </div>

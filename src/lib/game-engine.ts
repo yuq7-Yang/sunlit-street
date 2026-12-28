@@ -1119,6 +1119,13 @@ export function settleBusinessDay(userId: string) {
       now
     );
 
+    // Grant free daily gameplay festival tokens (zero recharge required!)
+    const dailyTokens = 2 + ms.newlyCompleted.length * 8;
+    db.prepare("UPDATE users SET credits = credits + ? WHERE id = ?").run(
+      dailyTokens,
+      userId
+    );
+
     return { report, nextEvent };
   });
 }
