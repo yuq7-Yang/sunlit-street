@@ -2,9 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
   Award,
+  Building2,
   Check,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
   FastForward,
   HelpCircle,
   Landmark,
@@ -63,6 +66,7 @@ import {
 import { SunlitTownCanvas, type TownFxEvent } from "@/components/SunlitTownCanvas";
 import { TownThumbIcon } from "@/components/TownThumbIcon";
 import { TownGuideTour } from "@/components/TownGuideTour";
+import { ShopOverviewModal } from "@/components/ShopOverviewModal";
 import type { DayReportDTO } from "@/components/types";
 import { sfx } from "@/lib/sfx";
 
@@ -72,7 +76,8 @@ type OverlayDrawer =
   | "leaderboard"
   | "achievements"
   | "expand"
-  | "account";
+  | "account"
+  | "shops";
 
 const ACHIEVEMENT_LIST: { id: TapAchievementKey; title: string; desc: string }[] = [
   { id: "ms_shops_5", title: "初露锋芒", desc: "在步行街旁开满 5 家营业店铺" },
@@ -122,6 +127,7 @@ export function H5GameApp() {
   const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
   const [topCollapsed, setTopCollapsed] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [showShopHud, setShowShopHud] = useState<boolean>(true);
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
     try {
       const acc = taptapBridge.getActiveAccount();
@@ -465,6 +471,7 @@ export function H5GameApp() {
           setTopCollapsed(true);
           setDockCollapsed(true);
         }}
+        showShopHud={showShopHud}
       />
 
       {/* COLLAPSIBLE TOP BAR WITH SAFE-AREA SUPPORT */}
@@ -602,6 +609,26 @@ export function H5GameApp() {
               <button
                 onClick={() => {
                   sfx.click();
+                  setShowShopHud((v) => !v);
+                }}
+                title={showShopHud ? "隐藏地图店况" : "显示地图店况"}
+                className={`flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-bold ${
+                  showShopHud
+                    ? "border-[#8AC497] bg-[#EAF7ED] text-[#246334]"
+                    : "border-[#DFD1BA] bg-[#F6EFE2] text-[#7D6D5E]"
+                }`}
+              >
+                {showShopHud ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden md:inline">店况</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  sfx.click();
                   setTutorialStep(0);
                   setTutorialOpen((v) => !v);
                 }}
@@ -679,6 +706,13 @@ export function H5GameApp() {
                   ¥{town.cash.toLocaleString()}
                 </span>
                 <span className="text-[#C8B89D]">·</span>
+                <span className="font-mono text-[11px] font-bold text-[#2A7B4F]">
+                  日净
+                  {town.analysis.totalExpectedProfit >= 0
+                    ? `+¥${town.analysis.totalExpectedProfit}`
+                    : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
+                </span>
+                <span className="text-[#C8B89D]">·</span>
                 <span className="text-[11px] text-[#5B4D40]">第{town.day}天</span>
                 <ChevronDown className="h-3.5 w-3.5 text-[#9C6514]" />
               </button>
@@ -744,8 +778,19 @@ export function H5GameApp() {
         onClose={closeTutorial}
       />
 
-      {/* LEFT SIDEBAR: FESTIVAL / EXPAND / LEADERBOARD / ACHIEVEMENTS */}
+      {/* LEFT SIDEBAR: SHOPS / FESTIVAL / EXPAND / LEADERBOARD / ACHIEVEMENTS */}
       <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+        <button
+          onClick={() => {
+            sfx.click();
+            setDrawer("shops");
+          }}
+          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2 text-[#3A2D22] shadow-md backdrop-blur-md"
+        >
+          <Building2 className="h-4 w-4 text-[#3C6E96]" />
+          <span className="text-[10px] font-bold">店铺账</span>
+        </button>
+
         <button
           onClick={() => {
             sfx.click();
@@ -1399,6 +1444,16 @@ export function H5GameApp() {
             </div>
           </div>
         </div>
+      )}
+
+      {drawer === "shops" && (
+        <ShopOverviewModal
+          town={town}
+          festivalTokens={save.festivalTokens}
+          onAction={(p) => runAction(p)}
+          onFocusCell={(idx) => setSelectedCell(idx)}
+          onClose={() => setDrawer(null)}
+        />
       )}
 
       {/* ACCOUNT & PER-USER ISOLATION MODAL (TAPTAP ONE-CLICK LOGIN) */}

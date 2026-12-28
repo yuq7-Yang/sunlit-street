@@ -4,8 +4,11 @@ import React, { useEffect, useRef, useState } from "react";
 import {
   AlertTriangle,
   Award,
+  Building2,
   ChevronDown,
   ChevronUp,
+  Eye,
+  EyeOff,
   FastForward,
   HelpCircle,
   Maximize2,
@@ -45,9 +48,16 @@ import { TownThumbIcon } from "./TownThumbIcon";
 import { TownStorePanel } from "./TownStoreModal";
 import { AccountModal } from "./AccountModal";
 import { TownGuideTour } from "./TownGuideTour";
+import { ShopOverviewModal } from "./ShopOverviewModal";
 import { sfx } from "@/lib/sfx";
 
-type OverlayDrawer = null | "store" | "leaderboard" | "expand" | "account";
+type OverlayDrawer =
+  | null
+  | "store"
+  | "leaderboard"
+  | "expand"
+  | "account"
+  | "shops";
 
 export function GameWorkspace({
   snapshot,
@@ -75,6 +85,7 @@ export function GameWorkspace({
   const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
   const [topCollapsed, setTopCollapsed] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [showShopHud, setShowShopHud] = useState<boolean>(true);
   const fxCounterRef = useRef(1);
 
   const tutorialStorageKey = `sunlit_tutorial_done_v1::${user.id}`;
@@ -292,6 +303,7 @@ export function GameWorkspace({
           setTopCollapsed(true);
           setDockCollapsed(true);
         }}
+        showShopHud={showShopHud}
       />
 
       {/* SINGLE SCULPTED COLLAPSIBLE GAME TOP BAR */}
@@ -345,16 +357,19 @@ export function GameWorkspace({
                 </span>
               </div>
 
-              <div className="hidden items-center gap-2.5 text-[11px] text-[#6A5A4A] xl:flex">
+              <div className="hidden items-center gap-2.5 text-[11px] text-[#6A5A4A] lg:flex">
                 <span className="flex items-center gap-1">
                   <Users className="h-3.5 w-3.5 text-[#4B779E]" />
-                  {town.analysis.totalVisitors} 人
+                  {town.analysis.totalVisitors}人
                 </span>
                 <span className="font-mono font-bold tabular-nums text-[#2A7B4F]">
-                  预估{" "}
+                  日净
                   {town.analysis.totalExpectedProfit >= 0
                     ? `+¥${town.analysis.totalExpectedProfit}`
                     : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
+                </span>
+                <span className="font-mono text-[#7D6D5E]">
+                  资产¥{Math.round(town.netWorth).toLocaleString()}
                 </span>
               </div>
             </div>
@@ -443,6 +458,26 @@ export function GameWorkspace({
               <button
                 onClick={() => {
                   sfx.click();
+                  setShowShopHud((v) => !v);
+                }}
+                title={showShopHud ? "隐藏地图店况标签" : "显示地图店况标签"}
+                className={`flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-bold ${
+                  showShopHud
+                    ? "border-[#8AC497] bg-[#EAF7ED] text-[#246334]"
+                    : "border-[#DFD1BA] bg-[#F6EFE2] text-[#7D6D5E]"
+                }`}
+              >
+                {showShopHud ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+                <span className="hidden xl:inline">店况</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  sfx.click();
                   setTutorialStep(0);
                   setTutorialOpen((v) => !v);
                 }}
@@ -505,6 +540,13 @@ export function GameWorkspace({
               >
                 <span className="font-mono font-black text-[#2A7B4F]">
                   ¥{town.cash.toLocaleString()}
+                </span>
+                <span className="text-[#C8B89D]">·</span>
+                <span className="font-mono text-[11px] font-bold text-[#2A7B4F]">
+                  日净
+                  {town.analysis.totalExpectedProfit >= 0
+                    ? `+¥${town.analysis.totalExpectedProfit}`
+                    : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
                 </span>
                 <span className="text-[#C8B89D]">·</span>
                 <span className="text-[11px] text-[#5B4D40]">
@@ -576,6 +618,17 @@ export function GameWorkspace({
 
       {/* LEFT-EDGE COMPACT WOODEN SIDEBAR */}
       <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+        <button
+          onClick={() => {
+            sfx.click();
+            setDrawer("shops");
+          }}
+          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2.5 text-[#3A2D22] shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition hover:-translate-y-0.5"
+        >
+          <Building2 className="h-4 w-4 text-[#3C6E96]" />
+          <span className="text-[10px] font-bold">店铺账</span>
+        </button>
+
         <button
           onClick={() => {
             sfx.click();
@@ -1200,6 +1253,17 @@ export function GameWorkspace({
             )}
           </div>
         </div>
+      )}
+
+      {drawer === "shops" && (
+        <ShopOverviewModal
+          town={town}
+          festivalTokens={user.credits}
+          busy={busy}
+          onAction={(p) => dispatchAction(p)}
+          onFocusCell={(idx) => setSelectedCell(idx)}
+          onClose={() => setDrawer(null)}
+        />
       )}
 
       {drawer === "account" && (

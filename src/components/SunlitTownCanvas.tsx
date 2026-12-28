@@ -158,6 +158,7 @@ export function SunlitTownCanvas({
   onRequestExpand,
   onZoomChange,
   onMapInteract,
+  showShopHud = true,
 }: {
   town: TownDTO;
   theme: TownThemeId;
@@ -172,6 +173,7 @@ export function SunlitTownCanvas({
   onRequestExpand: () => void;
   onZoomChange: (nextZoom: number) => void;
   onMapInteract?: () => void;
+  showShopHud?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<Partial<Record<TileKind, HTMLImageElement>>>({});
@@ -206,6 +208,7 @@ export function SunlitTownCanvas({
     onRequestExpand,
     onZoomChange,
     onMapInteract,
+    showShopHud,
   });
   useEffect(() => {
     propsRef.current = {
@@ -221,6 +224,7 @@ export function SunlitTownCanvas({
       onRequestExpand,
       onZoomChange,
       onMapInteract,
+      showShopHud,
     };
   });
 
@@ -1243,6 +1247,14 @@ export function SunlitTownCanvas({
         text: string;
         kind: "warn" | "crowd" | "info";
       }[] = [];
+      const shopHudTags: {
+        x: number;
+        y: number;
+        revText: string;
+        mood: string;
+        moodColor: string;
+        staff: number;
+      }[] = [];
 
       for (let sum = 0; sum <= (GRID_SIZE - 1) * 2; sum++) {
         for (let r = 0; r < GRID_SIZE; r++) {
@@ -1264,6 +1276,31 @@ export function SunlitTownCanvas({
               1,
               idx
             );
+
+            if (propsRef.current.showShopHud && TILES[cell.kind].isShop) {
+              const moodColor =
+                cell.mood === "未通道路" || cell.mood === "偏贵"
+                  ? "#DC2626"
+                  : cell.mood === "排队拥挤"
+                  ? "#D97706"
+                  : cell.mood === "旺铺"
+                  ? "#15803D"
+                  : "#4B779E";
+              const shortMood =
+                cell.mood === "未通道路"
+                  ? "断路"
+                  : cell.mood === "排队拥挤"
+                  ? "拥挤"
+                  : cell.mood;
+              shopHudTags.push({
+                x: pt.x,
+                y: pt.y + tileH + 5 * z,
+                revText: `+¥${cell.projectedRevenue}`,
+                mood: shortMood,
+                moodColor,
+                staff: cell.staff,
+              });
+            }
 
             if (idx === hovered || idx === selCell) {
               const def = TILES[cell.kind];
@@ -1393,34 +1430,53 @@ export function SunlitTownCanvas({
         ctx.restore();
       }
 
-      // 6. Subtle Wooden Signpost on Locked Boundary for Land Expansion
-      if (curTown.landTier < 2) {
-        const nextSpec = LAND_TIERS[curTown.landTier + 1];
-        const signPt = isoToScreen(
-          curTown.landTier === 0 ? 8.3 : 9.2,
-          4.5,
-          ox,
-          oy,
-          tileW,
-          tileH
-        );
-        const label = `扩建 ${nextSpec.name.split(" ")[1]} · ¥${nextSpec.costCash.toLocaleString()}`;
-        ctx.save();
-        ctx.font = "700 11px ui-sans-serif, system-ui, sans-serif";
-        const tw = ctx.measureText(label).width + 20;
-        const sy = signPt.y + 6 + Math.sin(t * 2.5) * 2.5;
-        ctx.fillStyle = "rgba(255, 250, 238, 0.95)";
-        ctx.strokeStyle = "#9C7652";
-        ctx.lineWidth = 1.5;
-        ctx.beginPath();
-        ctx.roundRect(signPt.x - tw / 2, sy, tw, 22, 11);
-        ctx.fill();
-        ctx.stroke();
-        ctx.fillStyle = "#6B4A2D";
-        ctx.textAlign = "center";
-        ctx.textBaseline = "middle";
-        ctx.fillText(label, signPt.x, sy + 11.5);
-        ctx.restore();
+      // 5b. Compact Per-Shop Live Status & Revenue Plaques (tucked cleanly under each shop's front plinth)
+      if (propsRef.current.showShopHud && z >= 0.72) {
+        const sc = Math.max(0.82, Math.min(1.12, z));
+        for (const tag of shopHudTags) {
+          ctx.save();
+          ctx.font = `800 ${Math.round(9.5 * sc)}px ui-sans-serif, system-ui, sans-serif`;
+          const label = `${tag.mood} ${tag.revText}`;
+          const tw = ctx.measureText(label).width;
+          const staffW = 16 * sc;
+          const pw = tw + staffW + 14 * sc;
+          const ph = 16 * sc;
+          const bx = tag.x - pw / 2;
+          const by = tag.y - ph / 2;
+
+          ctx.fillStyle = "rgba(255, 251, 242, 0.94)";
+          ctx.strokeStyle = "rgba(138, 113, 85, 0.72)";
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.roundRect(bx, by, pw, ph, 8 * sc);
+          ctx.fill();
+          ctx.stroke();
+
+          // Status color dot
+          ctx.fillStyle = tag.moodColor;
+          ctx.beginPath();
+          ctx.arc(bx + 7 * sc, tag.y, 3 * sc, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Mood + Revenue text
+          ctx.textAlign = "left";
+          ctx.textBaseline = "middle";
+          ctx.fillStyle = tag.moodColor;
+          ctx.fillText(tag.mood, bx + 12 * sc, tag.y + 0.5);
+          const moodW = ctx.measureText(tag.mood + " ").width;
+          ctx.fillStyle = "#1F6E43";
+          ctx.fillText(tag.revText, bx + 12 * sc + moodW, tag.y + 0.5);
+
+          // Tiny 3-dot staff occupancy indicator on right
+          const dotStart = bx + pw - 16 * sc;
+          for (let di = 0; di < 3; di++) {
+            ctx.fillStyle = di < tag.staff ? "#3B82F6" : "#DFD1BA";
+            ctx.beginPath();
+            ctx.arc(dotStart + di * 4.5 * sc, tag.y, 1.7 * sc, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          ctx.restore();
+        }
       }
 
       // 7. Gentle Floating Sakura Petals (always subtle, richer in Sakura theme)
