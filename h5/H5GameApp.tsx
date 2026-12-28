@@ -1,0 +1,1157 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  Award,
+  FastForward,
+  Landmark,
+  Maximize2,
+  Palette,
+  Pause,
+  Play,
+  Plus,
+  RotateCcw,
+  ScrollText,
+  Sparkles,
+  Star,
+  Store,
+  Ticket,
+  Trash2,
+  Trophy,
+  UserPlus,
+  Users,
+  Volume2,
+  VolumeX,
+  X,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import {
+  BUILDABLE_KINDS,
+  CREDIT_SERVICES,
+  LAND_TIERS,
+  MILESTONES,
+  PRICING_TIERS,
+  TILES,
+  TOWN_THEMES,
+  WEATHERS,
+  type PricingTier,
+  type TileKind,
+  type TownThemeId,
+} from "@/lib/game-config";
+import {
+  applyLocalAction,
+  buildTownDTO,
+  computeNetWorth,
+  createInitialLocalSave,
+  type LocalSaveState,
+} from "@/lib/local-game-engine";
+import {
+  detectTapCapabilities,
+  taptapBridge,
+  type TapAchievementKey,
+} from "@/lib/taptap-bridge";
+import { SunlitTownCanvas, type TownFxEvent } from "@/components/SunlitTownCanvas";
+import { TownThumbIcon } from "@/components/TownThumbIcon";
+import type { DayReportDTO } from "@/components/types";
+import { sfx } from "@/lib/sfx";
+
+type OverlayDrawer = null | "festival" | "leaderboard" | "achievements" | "expand";
+
+const ACHIEVEMENT_LIST: { id: TapAchievementKey; title: string; desc: string }[] = [
+  { id: "ms_shops_5", title: "初露锋芒", desc: "在步行街旁开满 5 家营业店铺" },
+  { id: "ms_staff_hire", title: "招募帮手", desc: "为任意店铺招入第 2 名店员" },
+  { id: "ms_day_2", title: "首日开业", desc: "完成第 1 个营业日结算" },
+  { id: "ms_expand_1", title: "商圈扩建", desc: "将商业街版图扩建至 8×8 地块" },
+  { id: "ms_expand_2", title: "都会全岛", desc: "将商业街版图扩建至 10×10 全岛" },
+  { id: "ms_profit_2500", title: "日进斗金", desc: "单日净赚突破 ¥2,500" },
+];
+
+export function H5GameApp() {
+  const [save, setSave] = useState<LocalSaveState>(() => {
+    const existing = taptapBridge.loadLocal<LocalSaveState>();
+    return existing && Array.isArray(existing.grid) && existing.grid.length === 100
+      ? existing
+      : createInitialLocalSave();
+  });
+
+  const [selectedCell, setSelectedCell] = useState<number | null>(null);
+  const [armedKind, setArmedKind] = useState<TileKind | null>(null);
+  const [hoveredDock, setHoveredDock] = useState<TileKind | null>(null);
+  const [drawer, setDrawer] = useState<OverlayDrawer>(null);
+  const [zoom, setZoom] = useState<number>(() =>
+    typeof window !== "undefined" && window.innerWidth < 768 ? 0.8 : 1.0
+  );
+  const [simSpeed, setSimSpeed] = useState<0 | 1 | 2>(1);
+  const [muted, setMuted] = useState(() => sfx.isMuted());
+  const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [dayReceipt, setDayReceipt] = useState<DayReportDTO | null>(null);
+  const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
+
+  const fxCounterRef = useRef(1);
+  const sessionStartRef = useRef(0);
+  const saveRef = useRef(save);
+  useEffect(() => {
+    saveRef.current = save;
+  }, [save]);
+
+  // Initialize TapTap services & pull cloud save safely on startup
+  useEffect(() => {
+    sessionStartRef.current = Date.now();
+    taptapBridge.init();
+    taptapBridge.syncCloudOnStartup<LocalSaveState>(saveRef.current, (cloudSave) => {
+      if (Array.isArray(cloudSave.grid) && cloudSave.grid.length === 100) {
+        setSave(cloudSave);
+        setToast({ type: "ok", text: "已从云存档同步最新街区进度" });
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (armedKind) setArmedKind(null);
+        else if (drawer) setDrawer(null);
+        else if (dayReceipt) setDayReceipt(null);
+        else if (selectedCell !== null) setSelectedCell(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [armedKind, drawer, dayReceipt, selectedCell]);
+
+  const town = useMemo(() => buildTownDTO(save), [save]);
+  const tapCaps = useMemo(() => detectTapCapabilities(), []);
+
+  function pushFxList(
+    items: { cellIndex: number; text: string; color: string; burst?: boolean }[]
+  ) {
+    setFxBatch(
+      items.map((it) => {
+        fxCounterRef.current += 1;
+        return {
+          id: fxCounterRef.current,
+          cellIndex: it.cellIndex,
+          text: it.text,
+          color: it.color,
+          burst: it.burst ?? true,
+        };
+      })
+    );
+  }
+
+  function persistAndSync(nextState: LocalSaveState, shouldSubmitScore: boolean) {
+    const elapsed =
+      sessionStartRef.current > 0
+        ? Math.floor((Date.now() - sessionStartRef.current) / 1000)
+        : 0;
+    const totalPlay = (nextState.playSeconds || 0) + elapsed;
+    const netWorth = computeNetWorth(nextState);
+    taptapBridge.saveProgress(
+      { ...nextState, playSeconds: totalPlay },
+      `${nextState.townName} · 第${nextState.day}天 · 资产¥${netWorth.toLocaleString()}`,
+      totalPlay
+    );
+    if (shouldSubmitScore) {
+      taptapBridge.submitScore(netWorth);
+    }
+  }
+
+  function runAction(
+    payload: Record<string, unknown>,
+    fx?: { cellIndex: number; text: string; color: string; burst?: boolean }
+  ) {
+    setToast(null);
+    const outcome = applyLocalAction(saveRef.current, payload);
+    if (outcome.error) {
+      sfx.alert();
+      setToast({ type: "err", text: outcome.error });
+      return;
+    }
+
+    setSave(outcome.next);
+
+    // Unlock any newly reached TapTap Achievements!
+    for (const m of outcome.newlyCompleted) {
+      if (m.id in {
+        ms_shops_5: 1,
+        ms_staff_hire: 1,
+        ms_day_2: 1,
+        ms_expand_1: 1,
+        ms_expand_2: 1,
+        ms_profit_2500: 1,
+      }) {
+        taptapBridge.unlockAchievement(m.id as TapAchievementKey);
+      }
+    }
+
+    const isSettle = payload.action === "settle_day";
+    persistAndSync(outcome.next, isSettle || outcome.newlyCompleted.length > 0);
+
+    if (isSettle && outcome.report) {
+      sfx.coin();
+      setDayReceipt(outcome.report);
+      const fxs = outcome.report.shopEarnings.map((se) => ({
+        cellIndex: se.cellIndex,
+        text: `+¥${se.revenue}`,
+        color: "#FDE047",
+        burst: true,
+      }));
+      if (fxs.length > 0) pushFxList(fxs);
+      if (outcome.newlyCompleted.length > 0) {
+        const m = outcome.newlyCompleted[0];
+        setToast({
+          type: "ok",
+          text: `达成「${m.title}」+¥${m.rewardCash}、+${m.rewardTokens} 庆典券`,
+        });
+      }
+    } else {
+      if (fx) pushFxList([fx]);
+      if (outcome.newlyCompleted.length > 0) {
+        sfx.coin();
+        const m = outcome.newlyCompleted[0];
+        setToast({
+          type: "ok",
+          text: `达成「${m.title}」+¥${m.rewardCash}、+${m.rewardTokens} 庆典券`,
+        });
+      } else if (payload.action === "expand_land") {
+        sfx.cycle();
+        setToast({ type: "ok", text: "外围草地已开放，可以继续向外扩建了" });
+      } else if (payload.action === "festival_fireworks") {
+        setToast({ type: "ok", text: "烟花祭已开启，今日全街客流翻倍" });
+      }
+    }
+  }
+
+  function handlePlaceArmed(cellIndex: number) {
+    if (!armedKind) return;
+    const def = TILES[armedKind];
+    sfx.build();
+    runAction(
+      { action: "build", cellIndex, kind: armedKind },
+      {
+        cellIndex,
+        text: def.buildCost > 0 ? `${def.shortName} -¥${def.buildCost}` : `建成${def.shortName}`,
+        color: "#FDE047",
+        burst: armedKind !== "road",
+      }
+    );
+    if (armedKind !== "road") {
+      setSelectedCell(cellIndex);
+      if (saveRef.current.cash < def.buildCost * 2) setArmedKind(null);
+    }
+  }
+
+  function handleOpenLeaderboard() {
+    sfx.click();
+    if (!taptapBridge.openLeaderboard()) {
+      setDrawer("leaderboard");
+    }
+  }
+
+  function handleOpenAchievements() {
+    sfx.click();
+    if (!taptapBridge.showAchievements()) {
+      setDrawer("achievements");
+    }
+  }
+
+  function handleRestartTown() {
+    sfx.click();
+    const fresh = createInitialLocalSave();
+    setSave(fresh);
+    setSelectedCell(null);
+    setArmedKind(null);
+    setDayReceipt(null);
+    setDrawer(null);
+    taptapBridge.saveLocal(fresh);
+    setToast({ type: "ok", text: `已开启全新商店街「${fresh.townName}」` });
+  }
+
+  const weatherDef = WEATHERS[town.weather] || WEATHERS.sunny;
+  const currentMilestone = MILESTONES.find(
+    (m) => !town.completedMilestones.includes(m.id)
+  );
+  const nextLandTier =
+    town.landTier < LAND_TIERS.length - 1 ? LAND_TIERS[town.landTier + 1] : null;
+  const dockKinds: TileKind[] = town.monumentUnlocked
+    ? [...BUILDABLE_KINDS, "monument"]
+    : BUILDABLE_KINDS;
+
+  const inspectedCell = selectedCell !== null ? town.analysis.cells[selectedCell] : null;
+  const inspectedDef = inspectedCell?.kind ? TILES[inspectedCell.kind] : null;
+  const upgradeCost =
+    inspectedDef && inspectedCell && inspectedCell.level < inspectedDef.maxLevel
+      ? Math.round(inspectedDef.buildCost * Math.pow(1.45, inspectedCell.level))
+      : null;
+  const hireCost =
+    inspectedDef?.isShop && inspectedCell && inspectedCell.staff < 3
+      ? 350 * inspectedCell.staff
+      : null;
+
+  const localRivals = useMemo(
+    () =>
+      [
+        { name: save.townName, owner: save.ownerName, day: save.day, worth: town.netWorth, isSelf: true },
+        { name: "浅草晴空步行街", owner: "森田咖啡馆长", day: 14, worth: 52400, isSelf: false },
+        { name: "南风烘焙美食巷", owner: "面包师小满", day: 10, worth: 31500, isSelf: false },
+        { name: "银杏书香小街", owner: "林老板", day: 6, worth: 18600, isSelf: false },
+      ].sort((a, b) => b.worth - a.worth),
+    [save.townName, save.ownerName, save.day, town.netWorth]
+  );
+
+  return (
+    <div className="relative h-[100dvh] w-screen overflow-hidden select-none">
+      <SunlitTownCanvas
+        town={town}
+        theme={save.activeTheme}
+        selectedCell={selectedCell}
+        armedKind={armedKind}
+        zoom={zoom}
+        simSpeed={simSpeed}
+        fxBatch={fxBatch}
+        onSelectCell={(idx) => {
+          sfx.click();
+          setSelectedCell(idx);
+          setDayReceipt(null);
+        }}
+        onPlaceArmed={handlePlaceArmed}
+        onCancelArmed={() => {
+          sfx.click();
+          setArmedKind(null);
+        }}
+        onRequestExpand={() => {
+          sfx.click();
+          if (nextLandTier) setDrawer("expand");
+        }}
+        onZoomChange={setZoom}
+      />
+
+      {/* TOP BAR WITH SAFE-AREA SUPPORT */}
+      <header className="h5-safe-top pointer-events-none fixed inset-x-0 top-0 z-20">
+        <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
+          <div className="pointer-events-auto flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-3 py-1.5 shadow-[0_8px_22px_rgba(45,35,24,0.14),0_2px_0_rgba(142,117,89,0.4)] backdrop-blur-md">
+            <div className="flex flex-wrap items-center gap-2.5 text-xs">
+              <div className="flex items-center gap-1.5 border-r border-[#E2D4BC] pr-2.5">
+                <span className="text-sm font-black tracking-tight text-[#3A2D22]">
+                  {town.name}
+                </span>
+                <span className="rounded-md bg-[#E8F3E4] px-1.5 py-0.5 text-[10px] font-bold text-[#2F6A3B]">
+                  {town.analysis.townRank.title}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <span className="font-mono text-sm font-black tabular-nums text-[#2A7B4F]">
+                  ¥{town.cash.toLocaleString()}
+                </span>
+                {town.cash < 500 && (
+                  <button
+                    onClick={() =>
+                      runAction(
+                        { action: "emergency_loan" },
+                        { cellIndex: -1, text: "周转借款 +¥2000", color: "#34D399" }
+                      )
+                    }
+                    className="rounded-md border border-rose-300 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700"
+                  >
+                    周转借款
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1 font-bold text-[#9C6514]">
+                <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
+                <span className="font-mono tabular-nums">{town.reputation}</span>
+              </div>
+
+              <div className="flex items-center gap-1.5 text-[#5B4D40]">
+                <span className="font-bold">第{town.day}天</span>
+                <span className="rounded-md bg-[#F3E9D8] px-1.5 py-0.5 text-[10px] font-semibold text-[#5E4A36]">
+                  {weatherDef.name}
+                </span>
+              </div>
+
+              <div className="hidden items-center gap-2 text-[11px] text-[#6A5A4A] lg:flex">
+                <span className="flex items-center gap-1">
+                  <Users className="h-3.5 w-3.5 text-[#4B779E]" />
+                  {town.analysis.totalVisitors}人
+                </span>
+                <span className="font-mono font-bold tabular-nums text-[#2A7B4F]">
+                  预估
+                  {town.analysis.totalExpectedProfit >= 0
+                    ? `+¥${town.analysis.totalExpectedProfit}`
+                    : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
+                </span>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={() => {
+                  sfx.click();
+                  setDrawer("festival");
+                }}
+                className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50/90 px-2 py-1 font-mono text-xs font-bold text-amber-900"
+              >
+                <Ticket className="h-3.5 w-3.5 text-amber-600" />
+                <span>{save.festivalTokens}</span>
+              </button>
+
+              <div className="hidden items-center rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-0.5 sm:flex">
+                <button
+                  onClick={() => setSimSpeed(0)}
+                  className={`rounded-lg px-1.5 py-1 text-xs ${
+                    simSpeed === 0 ? "bg-[#4A392B] text-white" : "text-[#6E5E4F]"
+                  }`}
+                >
+                  <Pause className="h-3 w-3" />
+                </button>
+                <button
+                  onClick={() => setSimSpeed(1)}
+                  className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold ${
+                    simSpeed === 1 ? "bg-[#4A392B] text-white" : "text-[#6E5E4F]"
+                  }`}
+                >
+                  1×
+                </button>
+                <button
+                  onClick={() => setSimSpeed(2)}
+                  className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold ${
+                    simSpeed === 2 ? "bg-[#4A392B] text-white" : "text-[#6E5E4F]"
+                  }`}
+                >
+                  2×
+                </button>
+              </div>
+
+              <div className="hidden items-center rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-0.5 md:flex">
+                <button
+                  onClick={() =>
+                    setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))
+                  }
+                  className="rounded-lg p-1 text-[#6E5E4F]"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  onClick={() =>
+                    setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))
+                  }
+                  className="rounded-lg p-1 text-[#6E5E4F]"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <button
+                disabled={Boolean(town.activeEvent)}
+                onClick={() => runAction({ action: "settle_day" })}
+                className="flex items-center gap-1 rounded-xl border border-[#9E4530] bg-gradient-to-b from-[#E5795D] to-[#CC593E] px-3 py-1.5 text-xs font-black text-white shadow-[0_2px_0_#9E4530] active:translate-y-0.5 disabled:opacity-45"
+              >
+                {town.festivalActive ? (
+                  <FastForward className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5 fill-white" />
+                )}
+                {town.festivalActive ? "烟花结算" : "营业结算"}
+              </button>
+
+              <button
+                onClick={() => {
+                  const next = !muted;
+                  sfx.setMuted(next);
+                  setMuted(next);
+                  if (!next) sfx.click();
+                }}
+                className="rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-1.5 text-[#5B4D40]"
+              >
+                {muted ? (
+                  <VolumeX className="h-4 w-4 text-[#A49686]" />
+                ) : (
+                  <Volume2 className="h-4 w-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          <div className="flex items-start justify-between gap-2 px-0.5">
+            {currentMilestone ? (
+              <div className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-[#CBB694] bg-[#FFFBF2]/90 px-2.5 py-1 text-[11px] font-semibold text-[#4E3E30] shadow-sm backdrop-blur-sm">
+                <span className="text-[#9C6514]">目标</span>
+                <span>{currentMilestone.title}</span>
+                <span className="rounded bg-[#F6E4BA] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7C5012]">
+                  +¥{currentMilestone.rewardCash}
+                </span>
+              </div>
+            ) : (
+              <div />
+            )}
+
+            <div className="flex flex-col items-end gap-1">
+              {armedKind && (
+                <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-[#3E7B52] bg-[#E8F6EA]/95 px-3 py-1 text-xs font-bold text-[#1E4F2F] shadow-sm">
+                  <span>点草地摆放「{TILES[armedKind].shortName}」</span>
+                  <button
+                    onClick={() => setArmedKind(null)}
+                    className="rounded-lg bg-[#2E5E3E] px-2 py-0.5 text-[11px] text-white"
+                  >
+                    取消
+                  </button>
+                </div>
+              )}
+
+              {toast && (
+                <div
+                  className={`pointer-events-auto flex items-center gap-2 rounded-xl border px-3 py-1 text-xs font-semibold shadow-sm ${
+                    toast.type === "ok"
+                      ? "border-emerald-400 bg-emerald-50/95 text-emerald-900"
+                      : "border-rose-400 bg-rose-50/95 text-rose-900"
+                  }`}
+                >
+                  <span>{toast.text}</span>
+                  <button onClick={() => setToast(null)}>×</button>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </header>
+
+      {/* LEFT SIDEBAR: FESTIVAL / EXPAND / LEADERBOARD / ACHIEVEMENTS */}
+      <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+        <button
+          onClick={() => {
+            sfx.click();
+            setDrawer("festival");
+          }}
+          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2 text-[#3A2D22] shadow-md backdrop-blur-md"
+        >
+          <Store className="h-4 w-4 text-[#B87324]" />
+          <span className="text-[10px] font-bold">庆典阁</span>
+        </button>
+
+        {nextLandTier && (
+          <button
+            onClick={() => {
+              sfx.click();
+              setDrawer("expand");
+            }}
+            className="flex flex-col items-center gap-1 rounded-2xl border border-[#5B9866]/70 bg-[#EFF9EE]/94 px-2.5 py-2 text-[#235430] shadow-md backdrop-blur-md"
+          >
+            <Plus className="h-4 w-4 text-[#2F7A44]" />
+            <span className="text-[10px] font-bold">扩地块</span>
+          </button>
+        )}
+
+        <button
+          onClick={handleOpenLeaderboard}
+          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2 text-[#3A2D22] shadow-md backdrop-blur-md"
+        >
+          <Award className="h-4 w-4 text-[#2F7A44]" />
+          <span className="text-[10px] font-bold">名街榜</span>
+        </button>
+
+        <button
+          onClick={handleOpenAchievements}
+          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2 text-[#3A2D22] shadow-md backdrop-blur-md"
+        >
+          <Trophy className="h-4 w-4 text-[#C4821A]" />
+          <span className="text-[10px] font-bold">成就</span>
+        </button>
+      </aside>
+
+      {/* DAILY RECEIPT */}
+      {dayReceipt && !inspectedCell?.kind && (
+        <div className="fixed bottom-32 right-4 z-20 w-72 space-y-2 rounded-2xl border border-[#8E7559]/70 bg-[#FFFBF2]/96 p-4 shadow-xl backdrop-blur-md">
+          <div className="flex items-center justify-between border-b border-dashed border-[#D8C8AE] pb-2">
+            <span className="text-xs font-black text-[#3A2D22]">
+              第 {dayReceipt.day} 天账单 · {dayReceipt.weatherName}
+            </span>
+            <button onClick={() => setDayReceipt(null)}>
+              <X className="h-4 w-4 text-[#7A6A5B]" />
+            </button>
+          </div>
+          <div className="space-y-1 text-xs">
+            <div className="flex justify-between">
+              <span className="text-[#6E5E4F]">进街游客</span>
+              <span className="font-mono font-bold text-[#3C6E96]">
+                {dayReceipt.totalVisitors} 人
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E5E4F]">店铺营收</span>
+              <span className="font-mono font-bold text-[#2A7B4F]">
+                +¥{dayReceipt.totalRevenue.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-[#6E5E4F]">租金工资</span>
+              <span className="font-mono font-bold text-[#B8453B]">
+                -¥{dayReceipt.totalCost.toLocaleString()}
+              </span>
+            </div>
+            <div className="flex justify-between border-t border-dashed border-[#D8C8AE] pt-1.5 text-sm font-black">
+              <span>今日净赚</span>
+              <span className={dayReceipt.netProfit >= 0 ? "text-[#2A7B4F]" : "text-[#B8453B]"}>
+                {dayReceipt.netProfit >= 0
+                  ? `+¥${dayReceipt.netProfit.toLocaleString()}`
+                  : `-¥${Math.abs(dayReceipt.netProfit).toLocaleString()}`}
+              </span>
+            </div>
+          </div>
+          <div className="rounded-xl bg-[#F5ECDC] px-2.5 py-1.5 text-[11px] text-[#5B4D40]">
+            明日「{weatherDef.name}」：{weatherDef.tip}
+          </div>
+        </div>
+      )}
+
+      {/* SHOP INSPECTOR */}
+      {inspectedCell && inspectedDef && inspectedCell.kind !== "road" && (
+        <div className="fixed right-3 top-1/2 z-20 w-72 -translate-y-1/2 space-y-3 rounded-2xl border border-[#8E7559]/70 bg-[#FFFBF2]/96 p-4 shadow-xl backdrop-blur-md">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <TownThumbIcon kind={inspectedDef.kind} size={50} />
+              <div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-sm font-black text-[#3A2D22]">{inspectedDef.name}</span>
+                  <span className="rounded bg-[#F6E4BA] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7C5012]">
+                    Lv.{inspectedCell.level}
+                  </span>
+                </div>
+                <div className="mt-0.5 text-[11px] font-bold text-[#2A7B4F]">
+                  {inspectedCell.mood}
+                </div>
+              </div>
+            </div>
+            <button onClick={() => setSelectedCell(null)}>
+              <X className="h-4 w-4 text-[#7A6A5B]" />
+            </button>
+          </div>
+
+          {inspectedDef.isShop && (
+            <>
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E5D7BF] bg-[#F7F0E2] p-2.5 text-xs">
+                <div>
+                  <div className="text-[10px] text-[#7D6D5E]">日营收预估</div>
+                  <div className="font-mono font-black text-[#2A7B4F]">
+                    +¥{inspectedCell.projectedRevenue}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[10px] text-[#7D6D5E]">租金工资</div>
+                  <div className="font-mono font-bold text-[#B8453B]">
+                    -¥{inspectedCell.dailyRent + inspectedCell.dailyWages}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-[#E5D7BF] bg-[#F7F0E2] px-3 py-2 text-xs">
+                <div>
+                  <div className="font-bold text-[#3A2D22]">店员 {inspectedCell.staff} / 3</div>
+                  <div className="text-[10px] text-[#6E5E4F]">
+                    接待上限 {inspectedCell.capacity} 客
+                  </div>
+                </div>
+                {hireCost !== null ? (
+                  <button
+                    disabled={town.cash < hireCost}
+                    onClick={() => {
+                      sfx.click();
+                      runAction(
+                        { action: "hire_staff", cellIndex: inspectedCell.cellIndex },
+                        { cellIndex: inspectedCell.cellIndex, text: "+1 店员", color: "#34D399" }
+                      );
+                    }}
+                    className="flex items-center gap-1 rounded-xl border border-[#3E6E92] bg-[#DCEEFB] px-2.5 py-1.5 text-[11px] font-bold text-[#224A68] disabled:opacity-45"
+                  >
+                    <UserPlus className="h-3.5 w-3.5" />
+                    招人 ¥{hireCost}
+                  </button>
+                ) : (
+                  <span className="text-[10px] font-bold text-[#2A7B4F]">已满编</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-3 gap-1.5">
+                {(["budget", "standard", "premium"] as PricingTier[]).map((tier) => {
+                  const pDef = PRICING_TIERS[tier];
+                  const active = inspectedCell.pricing === tier;
+                  return (
+                    <button
+                      key={tier}
+                      onClick={() => {
+                        sfx.click();
+                        runAction({
+                          action: "set_pricing",
+                          cellIndex: inspectedCell.cellIndex,
+                          pricing: tier,
+                        });
+                      }}
+                      className={`rounded-xl border py-1.5 text-[11px] font-bold ${
+                        active
+                          ? "border-[#8C6226] bg-[#F7E2B2] text-[#4A3310]"
+                          : "border-[#DFD1BA] bg-[#F7F0E2] text-[#6E5E4F]"
+                      }`}
+                    >
+                      {pDef.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+
+          {inspectedCell.comboTags.length > 0 ? (
+            <div className="flex flex-wrap gap-1">
+              {inspectedCell.comboTags.map((tag) => (
+                <span
+                  key={tag}
+                  className="rounded-lg border border-[#8AC497] bg-[#EAF7ED] px-2 py-0.5 text-[10px] font-bold text-[#246334]"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+          ) : (
+            <p className="text-[11px] text-[#6E5E4F]">{inspectedDef.comboHint}</p>
+          )}
+
+          {inspectedCell.kind !== "station" && (
+            <div className="flex gap-2">
+              {upgradeCost !== null ? (
+                <button
+                  disabled={town.cash < upgradeCost}
+                  onClick={() => {
+                    sfx.build();
+                    runAction(
+                      { action: "build", cellIndex: inspectedCell.cellIndex, kind: inspectedCell.kind },
+                      { cellIndex: inspectedCell.cellIndex, text: `Lv.${inspectedCell.level + 1}`, color: "#FDE047" }
+                    );
+                  }}
+                  className="flex-1 rounded-xl border border-[#A66B14] bg-gradient-to-b from-[#F7BD4A] to-[#E29A21] py-2 text-xs font-black text-[#3A2405] disabled:opacity-45"
+                >
+                  升级 Lv.{inspectedCell.level + 1} · ¥{upgradeCost}
+                </button>
+              ) : (
+                <div className="flex-1 rounded-xl border border-[#DFD1BA] bg-[#F7F0E2] py-2 text-center text-xs font-bold text-[#6E5E4F]">
+                  已满级
+                </div>
+              )}
+              <button
+                onClick={() => {
+                  sfx.click();
+                  const idx = inspectedCell.cellIndex;
+                  runAction({ action: "demolish", cellIndex: idx });
+                  setSelectedCell(null);
+                }}
+                className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-rose-700"
+              >
+                <Trash2 className="h-4 w-4" />
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* BOTTOM 3D BUILD DOCK WITH SAFE AREA */}
+      <div className="h5-safe-bottom pointer-events-none fixed inset-x-0 bottom-0 z-20 flex flex-col items-center gap-1.5">
+        {hoveredDock && (
+          <div className="rounded-xl border border-[#8E7559]/60 bg-[#FFFBF2]/95 px-4 py-1.5 text-center shadow-md">
+            <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#3A2D22]">
+              <span>{TILES[hoveredDock].name}</span>
+              <span className="font-mono text-[#2A7B4F]">
+                {TILES[hoveredDock].buildCost > 0 ? `¥${TILES[hoveredDock].buildCost}` : "免费"}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11px] text-[#6E5E4F]">{TILES[hoveredDock].comboHint}</p>
+          </div>
+        )}
+
+        <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#8E7559]/65 bg-[#FFFBF2]/92 p-1.5 shadow-[0_10px_28px_rgba(45,35,24,0.16)] backdrop-blur-md">
+          {dockKinds.map((kind) => {
+            const def = TILES[kind];
+            const isArmed = armedKind === kind;
+            const affordable = town.cash >= def.buildCost;
+            return (
+              <button
+                key={kind}
+                type="button"
+                onMouseEnter={() => setHoveredDock(kind)}
+                onMouseLeave={() => setHoveredDock(null)}
+                onClick={() => {
+                  sfx.click();
+                  setArmedKind(isArmed ? null : kind);
+                }}
+                className={`flex w-[70px] shrink-0 flex-col items-center rounded-xl border p-1 transition-all sm:w-[82px] ${
+                  isArmed
+                    ? "border-[#A66B14] bg-[#FCECC8] -translate-y-1 shadow-md"
+                    : affordable
+                    ? "border-[#E5D7BF] bg-[#FAF3E6]/90 hover:border-[#9E8262]"
+                    : "border-[#E8DEC9] bg-[#F3ECE0] opacity-55"
+                }`}
+              >
+                <TownThumbIcon kind={kind} size={44} />
+                <span className="mt-0.5 truncate text-[10px] font-bold text-[#3A2D22]">
+                  {def.shortName}
+                </span>
+                <span
+                  className={`font-mono text-[10px] font-bold ${
+                    affordable ? "text-[#2A7B4F]" : "text-[#B8453B]"
+                  }`}
+                >
+                  {def.buildCost > 0 ? `¥${def.buildCost}` : "地标"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* TOWN EVENT MODAL */}
+      {town.activeEvent && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#2D2218]/40 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md space-y-4 rounded-2xl border border-[#8E7559] bg-[#FFFBF2] p-5 shadow-2xl">
+            <div className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#C47C1A]" />
+              <div>
+                <div className="text-[11px] font-bold text-[#9C6514]">街区见闻</div>
+                <h3 className="mt-0.5 text-base font-black text-[#3A2D22]">
+                  {town.activeEvent.title}
+                </h3>
+                <p className="mt-1 text-xs leading-relaxed text-[#5B4D40]">
+                  {town.activeEvent.description}
+                </p>
+              </div>
+            </div>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              {town.activeEvent.choices.map((ch) => (
+                <button
+                  key={ch.id}
+                  onClick={() => {
+                    sfx.click();
+                    runAction({ action: "resolve_event", choiceId: ch.id });
+                  }}
+                  className="rounded-xl border border-[#D4C2A5] bg-[#F7F0E2] p-3 text-left hover:bg-[#FBEED3]"
+                >
+                  <div className="text-xs font-bold text-[#3A2D22]">{ch.label}</div>
+                  <div className="mt-1 text-[11px] text-[#6E5E4F]">{ch.summary}</div>
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LAND EXPANSION MODAL */}
+      {drawer === "expand" && nextLandTier && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#2D2218]/40 p-4 backdrop-blur-sm"
+          onClick={() => setDrawer(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md space-y-4 rounded-2xl border border-[#8E7559] bg-[#FFFBF2] p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E5D9C5] pb-2.5">
+              <h3 className="flex items-center gap-2 text-base font-black text-[#3A2D22]">
+                <Maximize2 className="h-4 w-4 text-[#2A7B4F]" />
+                扩建土地 · {nextLandTier.name}
+              </h3>
+              <button onClick={() => setDrawer(null)}>
+                <X className="h-4 w-4 text-[#7A6A5B]" />
+              </button>
+            </div>
+            <p className="text-xs leading-relaxed text-[#5B4D40]">
+              将可建地块从 <strong>{LAND_TIERS[town.landTier].tiles} 格</strong> 扩大到{" "}
+              <strong className="text-[#2A7B4F]">{nextLandTier.tiles} 格</strong>，规划更多美食巷与商圈。
+            </p>
+            <div className="grid gap-2.5 sm:grid-cols-2">
+              <button
+                disabled={town.cash < nextLandTier.costCash}
+                onClick={() => {
+                  runAction({ action: "expand_land", useCredits: false });
+                  setDrawer(null);
+                }}
+                className="rounded-xl border border-[#1E613B] bg-[#2F8554] py-2.5 text-xs font-black text-white disabled:opacity-45"
+              >
+                现金扩地 ¥{nextLandTier.costCash.toLocaleString()}
+              </button>
+              <button
+                disabled={save.festivalTokens < nextLandTier.costCredits}
+                onClick={() => {
+                  runAction({ action: "expand_land", useCredits: true });
+                  setDrawer(null);
+                }}
+                className="flex items-center justify-center gap-1 rounded-xl border border-[#A66B14] bg-[#F5BA46] py-2.5 text-xs font-black text-[#3A2405] disabled:opacity-45"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                庆典券扩地 ({nextLandTier.costCredits}券)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* FESTIVAL / THEME / LANDMARK MODAL (100% FREE GAMEPLAY TOKENS, NO IAP) */}
+      {drawer === "festival" && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#2D2218]/40 p-4 backdrop-blur-sm"
+          onClick={() => setDrawer(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] w-full max-w-lg space-y-4 overflow-y-auto rounded-2xl border border-[#8E7559] bg-[#FFFBF2] p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E5D9C5] pb-2.5">
+              <div className="flex items-center gap-2 text-base font-black text-[#3A2D22]">
+                <Sparkles className="h-4 w-4 text-[#C4821A]" />
+                街区庆典阁
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="rounded-lg bg-amber-100 px-2 py-0.5 font-mono text-xs font-bold text-amber-900">
+                  拥有 {save.festivalTokens} 庆典券
+                </span>
+                <button onClick={() => setDrawer(null)}>
+                  <X className="h-4 w-4 text-[#7A6A5B]" />
+                </button>
+              </div>
+            </div>
+
+            <p className="text-[11px] text-[#6E5E4F]">
+              每日营业结算自动获赠 +2 庆典券，完成街区目标与事件可获得更多庆典券，用来举办烟花祭、解锁大钟楼与切换限定天色。
+            </p>
+
+            <div className="space-y-3 text-xs">
+              <div className="rounded-xl border border-[#DFD1BA] bg-[#F7F0E2] p-3.5">
+                <div className="flex items-center justify-between font-bold text-[#3A2D22]">
+                  <span>{CREDIT_SERVICES.festival_fireworks.name}</span>
+                  <span className="font-mono text-amber-800">5 券</span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#6E5E4F]">
+                  {CREDIT_SERVICES.festival_fireworks.description}
+                </p>
+                <button
+                  disabled={town.festivalActive || save.festivalTokens < 5}
+                  onClick={() => {
+                    sfx.coin();
+                    runAction({ action: "festival_fireworks" });
+                  }}
+                  className="mt-2.5 w-full rounded-xl bg-[#D96548] py-2 font-black text-white disabled:opacity-45"
+                >
+                  {town.festivalActive ? "烟花祭进行中" : "开启晴空烟花祭"}
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-[#DFD1BA] bg-[#F7F0E2] p-3.5">
+                <div className="flex items-center justify-between font-bold text-[#3A2D22]">
+                  <span className="flex items-center gap-1.5">
+                    <Landmark className="h-4 w-4 text-amber-700" />
+                    {CREDIT_SERVICES.unlock_monument.name}
+                  </span>
+                  <span className="font-mono text-amber-800">15 券</span>
+                </div>
+                <p className="mt-1 text-[11px] text-[#6E5E4F]">
+                  {CREDIT_SERVICES.unlock_monument.description}
+                </p>
+                <button
+                  disabled={town.monumentUnlocked || save.festivalTokens < 15}
+                  onClick={() => {
+                    sfx.build();
+                    runAction({ action: "unlock_monument" });
+                  }}
+                  className="mt-2.5 w-full rounded-xl bg-[#E8A32C] py-2 font-black text-[#3A2405] disabled:opacity-45"
+                >
+                  {town.monumentUnlocked ? "已解锁（底部建筑栏可摆放）" : "15 券永久解锁"}
+                </button>
+              </div>
+
+              <div className="rounded-xl border border-[#DFD1BA] bg-[#F7F0E2] p-3.5">
+                <div className="flex items-center justify-between font-bold text-[#3A2D22]">
+                  <span className="flex items-center gap-1.5">
+                    <Palette className="h-4 w-4 text-[#2A7B4F]" />
+                    限定天色氛围
+                  </span>
+                  <span className="font-mono text-amber-800">15 券/款</span>
+                </div>
+                <div className="mt-2.5 grid grid-cols-3 gap-2">
+                  {(Object.keys(TOWN_THEMES) as TownThemeId[]).map((tid) => {
+                    const def = TOWN_THEMES[tid];
+                    const owned = town.unlockedThemes.includes(tid);
+                    const active = save.activeTheme === tid;
+                    return (
+                      <button
+                        key={tid}
+                        disabled={!owned && save.festivalTokens < 15}
+                        onClick={() => {
+                          sfx.click();
+                          runAction({ action: "unlock_theme", themeId: tid });
+                        }}
+                        className={`rounded-xl border px-2 py-2 text-center text-[11px] font-bold ${
+                          active
+                            ? "border-[#8C6226] bg-[#F7E2B2] text-[#4A3310]"
+                            : "border-[#D8C8AE] bg-[#FFFBF2] text-[#5B4D40]"
+                        }`}
+                      >
+                        <div>{def.name.replace("（默认）", "")}</div>
+                        <div className="mt-0.5 text-[10px] font-normal text-[#7D6D5E]">
+                          {active ? "当前" : owned ? "切换" : "15券"}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between rounded-xl border border-[#E5D9C5] bg-[#FAF4E8] px-3.5 py-2.5 text-[11px] text-[#6E5E4F]">
+                <span>
+                  存档状态：{tapCaps.cloudSave ? "TapTap 云存档自动同步中" : "本地自动存档"}
+                </span>
+                <button
+                  onClick={handleRestartTown}
+                  className="flex items-center gap-1 rounded-lg border border-[#D4C2A5] bg-white px-2 py-1 font-bold text-[#5B4D40]"
+                >
+                  <RotateCcw className="h-3 w-3" />
+                  重新开街
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LOCAL FALLBACK LEADERBOARD & LOGS */}
+      {drawer === "leaderboard" && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#2D2218]/40 p-4 backdrop-blur-sm"
+          onClick={() => setDrawer(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] w-full max-w-2xl space-y-4 overflow-y-auto rounded-2xl border border-[#8E7559] bg-[#FFFBF2] p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E5D9C5] pb-2.5">
+              <div className="flex items-center gap-2 text-base font-black text-[#3A2D22]">
+                <Award className="h-4 w-4 text-[#B87324]" />
+                名街资产榜与账本
+              </div>
+              <button onClick={() => setDrawer(null)}>
+                <X className="h-4 w-4 text-[#7A6A5B]" />
+              </button>
+            </div>
+
+            <div className="grid gap-4 md:grid-cols-2">
+              <div className="space-y-2 text-xs">
+                {localRivals.map((r, i) => (
+                  <div
+                    key={r.name}
+                    className={`flex items-center justify-between rounded-xl border px-3 py-2.5 ${
+                      r.isSelf
+                        ? "border-[#A66B14] bg-[#FCECC8]"
+                        : "border-[#E5D9C5] bg-[#F7F0E2]"
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-[#3A2D22]">
+                        #{i + 1} {r.name}
+                      </div>
+                      <div className="text-[10px] text-[#7D6D5E]">
+                        {r.owner} · 第 {r.day} 天
+                      </div>
+                    </div>
+                    <span className="font-mono font-black text-[#2A7B4F]">
+                      ¥{r.worth.toLocaleString()}
+                    </span>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-[#E5D9C5] bg-[#F7F0E2] p-3 text-xs">
+                <div className="mb-2 flex items-center gap-1.5 font-bold text-[#3A2D22]">
+                  <ScrollText className="h-3.5 w-3.5 text-[#3C6E96]" />
+                  近期账本
+                </div>
+                <div className="max-h-56 space-y-1.5 overflow-y-auto">
+                  {save.logs.length > 0 ? (
+                    save.logs.map((l) => (
+                      <div
+                        key={l.id}
+                        className="flex items-center justify-between rounded-lg bg-[#FFFBF2] px-2.5 py-1.5 text-[11px]"
+                      >
+                        <span className="truncate pr-2 text-[#4E3E30]">
+                          D{l.day} {l.summary}
+                        </span>
+                        {l.delta_cash !== 0 && (
+                          <span
+                            className={`shrink-0 font-mono font-bold ${
+                              l.delta_cash > 0 ? "text-[#2A7B4F]" : "text-[#B8453B]"
+                            }`}
+                          >
+                            {l.delta_cash > 0 ? `+¥${l.delta_cash}` : `-¥${Math.abs(l.delta_cash)}`}
+                          </span>
+                        )}
+                      </div>
+                    ))
+                  ) : (
+                    <div className="py-6 text-center text-[#8C7D6E]">
+                      暂无记录，建几家新店并点击「营业结算」吧
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* LOCAL FALLBACK ACHIEVEMENTS MODAL */}
+      {drawer === "achievements" && (
+        <div
+          className="fixed inset-0 z-40 flex items-center justify-center bg-[#2D2218]/40 p-4 backdrop-blur-sm"
+          onClick={() => setDrawer(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="max-h-[85vh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl border border-[#8E7559] bg-[#FFFBF2] p-5 shadow-2xl"
+          >
+            <div className="flex items-center justify-between border-b border-[#E5D9C5] pb-2.5">
+              <div className="flex items-center gap-2 text-base font-black text-[#3A2D22]">
+                <Trophy className="h-4 w-4 text-[#C4821A]" />
+                街区成就 ({town.completedMilestones.length}/{ACHIEVEMENT_LIST.length})
+              </div>
+              <button onClick={() => setDrawer(null)}>
+                <X className="h-4 w-4 text-[#7A6A5B]" />
+              </button>
+            </div>
+            <div className="space-y-2 text-xs">
+              {ACHIEVEMENT_LIST.map((a) => {
+                const done = town.completedMilestones.includes(a.id);
+                return (
+                  <div
+                    key={a.id}
+                    className={`flex items-center justify-between rounded-xl border px-3.5 py-2.5 ${
+                      done
+                        ? "border-[#8AC497] bg-[#EAF7ED]"
+                        : "border-[#E5D9C5] bg-[#F7F0E2] opacity-75"
+                    }`}
+                  >
+                    <div>
+                      <div className="font-bold text-[#3A2D22]">{a.title}</div>
+                      <div className="text-[11px] text-[#6E5E4F]">{a.desc}</div>
+                    </div>
+                    <span
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                        done ? "bg-[#2A7B4F] text-white" : "bg-[#E5D9C5] text-[#6E5E4F]"
+                      }`}
+                    >
+                      {done ? "已达成" : "未达成"}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

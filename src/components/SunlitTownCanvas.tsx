@@ -1,0 +1,1275 @@
+"use client";
+
+import React, { useEffect, useRef } from "react";
+import {
+  GRID_SIZE,
+  isCellUnlocked,
+  LAND_TIERS,
+  TILES,
+  TOWN_THEMES,
+  type TileKind,
+  type TownThemeId,
+} from "@/lib/game-config";
+import {
+  drawBuildingFallbackPlinth,
+  drawIsoDiamond,
+  drawMeadowDecor,
+  drawPerimeterTree,
+  drawRoadTile,
+  drawTownPerson,
+} from "@/lib/town-renderer";
+import type { TownDTO } from "./types";
+
+export interface TownFxEvent {
+  id: number;
+  cellIndex: number;
+  text: string;
+  color: string;
+  burst?: boolean;
+}
+
+interface Pedestrian {
+  path: number[];
+  stepIdx: number;
+  t: number;
+  speed: number;
+  shirt: string;
+  hair: string;
+  carryingBag: boolean;
+  bubble?: string;
+  bubbleTimer: number;
+  offsetX: number;
+  offsetY: number;
+}
+
+interface FloatingCoin {
+  x: number;
+  y: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  text: string;
+  color: string;
+}
+
+interface Spark {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  size: number;
+  color: string;
+}
+
+interface Petal {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  rot: number;
+  size: number;
+}
+
+const SPRITE_KINDS: Exclude<TileKind, "road">[] = [
+  "station",
+  "cafe",
+  "bakery",
+  "ramen",
+  "bookstore",
+  "park",
+  "boutique",
+  "cinema",
+  "monument",
+];
+
+// Scale factor relative to tileW so each 512x512 cobblestone base locks flush to the diamond tile
+const SPRITE_SCALE: Record<Exclude<TileKind, "road">, number> = {
+  station: 1.07,
+  cafe: 1.07,
+  bakery: 1.07,
+  ramen: 1.07,
+  bookstore: 1.07,
+  park: 1.07,
+  boutique: 1.07,
+  cinema: 1.07,
+  monument: 1.09,
+};
+
+// Warm handcrafted pedestrian wardrobe (no harsh neon colors)
+const SHIRTS = [
+  "#C9624B",
+  "#4B779E",
+  "#5F8D6B",
+  "#D99B38",
+  "#B56586",
+  "#7B6D96",
+  "#508E91",
+  "#C77D4E",
+];
+const HAIRS = ["#2F2620", "#593E2B", "#825432", "#262C36", "#9E6A3B"];
+
+const BASE_TILE_W = 98;
+const ISO_RATIO = 0.577; // Exact 30-degree isometric ratio matching 3D dioramas
+
+function findRoadPath(
+  startCell: number,
+  targetCell: number,
+  roadSet: Set<number>
+): number[] {
+  if (startCell === targetCell) return [startCell];
+  const queue: number[][] = [[startCell]];
+  const visited = new Set<number>([startCell]);
+  while (queue.length > 0) {
+    const path = queue.shift()!;
+    const cur = path[path.length - 1];
+    const r = Math.floor(cur / GRID_SIZE);
+    const c = cur % GRID_SIZE;
+    const nbs = [
+      r > 0 ? (r - 1) * GRID_SIZE + c : -1,
+      r < GRID_SIZE - 1 ? (r + 1) * GRID_SIZE + c : -1,
+      c > 0 ? r * GRID_SIZE + (c - 1) : -1,
+      c < GRID_SIZE - 1 ? r * GRID_SIZE + (c + 1) : -1,
+    ];
+    for (const nb of nbs) {
+      if (nb < 0 || visited.has(nb)) continue;
+      if (nb === targetCell) return [...path, nb];
+      if (roadSet.has(nb)) {
+        visited.add(nb);
+        queue.push([...path, nb]);
+      }
+    }
+  }
+  return [startCell];
+}
+
+export function SunlitTownCanvas({
+  town,
+  theme,
+  selectedCell,
+  armedKind,
+  zoom,
+  simSpeed,
+  fxBatch,
+  onSelectCell,
+  onPlaceArmed,
+  onCancelArmed,
+  onRequestExpand,
+  onZoomChange,
+}: {
+  town: TownDTO;
+  theme: TownThemeId;
+  selectedCell: number | null;
+  armedKind: TileKind | null;
+  zoom: number;
+  simSpeed: 0 | 1 | 2;
+  fxBatch: TownFxEvent[];
+  onSelectCell: (cellIndex: number | null) => void;
+  onPlaceArmed: (cellIndex: number) => void;
+  onCancelArmed: () => void;
+  onRequestExpand: () => void;
+  onZoomChange: (nextZoom: number) => void;
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const spritesRef = useRef<Partial<Record<TileKind, HTMLImageElement>>>({});
+  const hoveredRef = useRef<number | null>(null);
+  const panRef = useRef({ x: 0, y: 12 });
+  const dragRef = useRef({
+    down: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    origPanX: 0,
+    origPanY: 0,
+  });
+  const walkersRef = useRef<Pedestrian[]>([]);
+  const coinsRef = useRef<FloatingCoin[]>([]);
+  const sparksRef = useRef<Spark[]>([]);
+  const petalsRef = useRef<Petal[]>([]);
+  const lastFxIdRef = useRef(0);
+
+  const propsRef = useRef({
+    town,
+    theme,
+    selectedCell,
+    armedKind,
+    zoom,
+    simSpeed,
+    onSelectCell,
+    onPlaceArmed,
+    onCancelArmed,
+    onRequestExpand,
+    onZoomChange,
+  });
+  useEffect(() => {
+    propsRef.current = {
+      town,
+      theme,
+      selectedCell,
+      armedKind,
+      zoom,
+      simSpeed,
+      onSelectCell,
+      onPlaceArmed,
+      onCancelArmed,
+      onRequestExpand,
+      onZoomChange,
+    };
+  });
+
+  // Preload all 9 ornate 3D building PNG sprites once
+  useEffect(() => {
+    const map: Partial<Record<TileKind, HTMLImageElement>> = {};
+    for (const kind of SPRITE_KINDS) {
+      const img = new Image();
+      img.src = `./town/town-${kind}.png`;
+      img.onload = () => {
+        map[kind] = img;
+        spritesRef.current = { ...spritesRef.current, [kind]: img };
+      };
+    }
+  }, []);
+
+  // Process incoming FX coin pops & confetti bursts
+  useEffect(() => {
+    if (!fxBatch || fxBatch.length === 0) return;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    const curZoom = propsRef.current.zoom;
+    const tileW = BASE_TILE_W * curZoom;
+    const tileH = tileW * ISO_RATIO;
+    const ox = w * 0.5 + panRef.current.x;
+    const oy = h * 0.5 - tileH * (GRID_SIZE / 2) + panRef.current.y;
+
+    for (const fx of fxBatch) {
+      if (fx.id <= lastFxIdRef.current) continue;
+      lastFxIdRef.current = fx.id;
+
+      let sx = w * 0.5;
+      let sy = h * 0.45;
+      if (fx.cellIndex >= 0 && fx.cellIndex < GRID_SIZE * GRID_SIZE) {
+        const r = Math.floor(fx.cellIndex / GRID_SIZE);
+        const c = fx.cellIndex % GRID_SIZE;
+        sx = ox + (c - r) * (tileW / 2);
+        sy = oy + (c + r) * (tileH / 2) - 18 * curZoom;
+      }
+
+      coinsRef.current.push({
+        x: sx,
+        y: sy - 14,
+        vy: -0.75,
+        life: 0,
+        maxLife: 86,
+        text: fx.text,
+        color: fx.color,
+      });
+
+      if (fx.burst) {
+        for (let i = 0; i < 14; i++) {
+          const ang = (Math.PI * 2 * i) / 14 + Math.random() * 0.25;
+          const spd = 1.3 + Math.random() * 2.3;
+          sparksRef.current.push({
+            x: sx,
+            y: sy,
+            vx: Math.cos(ang) * spd,
+            vy: Math.sin(ang) * spd * 0.6 - 1.6,
+            life: 0,
+            maxLife: 34 + Math.random() * 16,
+            size: 2.8 + Math.random() * 2.2,
+            color: i % 2 === 0 ? fx.color : "#FDE68A",
+          });
+        }
+      }
+    }
+  }, [fxBatch]);
+
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    let width = window.innerWidth;
+    let height = window.innerHeight;
+    let rafId = 0;
+
+    const clouds = Array.from({ length: 6 }, (_, i) => ({
+      x: (i * 290) % (width + 320),
+      y: 46 + (i % 3) * 54,
+      scale: 0.72 + (i % 3) * 0.26,
+      speed: 0.14 + (i % 3) * 0.06,
+    }));
+
+    // Soft floating sakura petals for ambient life
+    petalsRef.current = Array.from({ length: 18 }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vx: 0.35 + Math.random() * 0.45,
+      vy: 0.25 + Math.random() * 0.35,
+      rot: Math.random() * Math.PI * 2,
+      size: 2.4 + Math.random() * 1.8,
+    }));
+
+    const resize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      canvas.width = width * dpr;
+      canvas.height = height * dpr;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    const getLayout = () => {
+      const z = propsRef.current.zoom;
+      const tileW = BASE_TILE_W * z;
+      const tileH = tileW * ISO_RATIO;
+      const ox = width * 0.5 + panRef.current.x;
+      const oy = height * 0.5 - tileH * (GRID_SIZE / 2) + panRef.current.y;
+      return { tileW, tileH, ox, oy, z };
+    };
+
+    const isoToScreen = (
+      r: number,
+      c: number,
+      ox: number,
+      oy: number,
+      tileW: number,
+      tileH: number
+    ) => ({
+      x: ox + (c - r) * (tileW / 2),
+      y: oy + (c + r) * (tileH / 2),
+    });
+
+    const screenToCell = (
+      mx: number,
+      my: number,
+      ox: number,
+      oy: number,
+      tileW: number,
+      tileH: number
+    ): number | null => {
+      const dx = mx - ox;
+      const dy = my - oy;
+      const col = Math.floor(dx / tileW + dy / tileH);
+      const row = Math.floor(dy / tileH - dx / tileW);
+      if (row >= 0 && row < GRID_SIZE && col >= 0 && col < GRID_SIZE) {
+        return row * GRID_SIZE + col;
+      }
+      return null;
+    };
+
+    const onMouseDown = (e: MouseEvent) => {
+      if (e.button !== 0) return;
+      dragRef.current = {
+        down: true,
+        moved: false,
+        startX: e.clientX,
+        startY: e.clientY,
+        origPanX: panRef.current.x,
+        origPanY: panRef.current.y,
+      };
+    };
+
+    const onMouseMove = (e: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+
+      if (dragRef.current.down) {
+        const dx = e.clientX - dragRef.current.startX;
+        const dy = e.clientY - dragRef.current.startY;
+        if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+          dragRef.current.moved = true;
+          panRef.current = {
+            x: Math.max(-520, Math.min(520, dragRef.current.origPanX + dx)),
+            y: Math.max(-380, Math.min(380, dragRef.current.origPanY + dy)),
+          };
+          canvas.style.cursor = "grabbing";
+          return;
+        }
+      }
+
+      const { tileW, tileH, ox, oy } = getLayout();
+      const hit = screenToCell(mx, my, ox, oy, tileW, tileH);
+      hoveredRef.current = hit;
+      canvas.style.cursor =
+        hit !== null
+          ? propsRef.current.armedKind
+            ? "crosshair"
+            : "pointer"
+          : "grab";
+    };
+
+    const onMouseUp = (e: MouseEvent) => {
+      const wasDragged = dragRef.current.moved;
+      dragRef.current.down = false;
+      if (wasDragged) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const mx = e.clientX - rect.left;
+      const my = e.clientY - rect.top;
+      const { tileW, tileH, ox, oy } = getLayout();
+      const hit = screenToCell(mx, my, ox, oy, tileW, tileH);
+      const { town: curTown, armedKind: armed } = propsRef.current;
+
+      if (hit === null) {
+        if (armed) propsRef.current.onCancelArmed();
+        else propsRef.current.onSelectCell(null);
+        return;
+      }
+
+      if (!isCellUnlocked(hit, curTown.landTier)) {
+        propsRef.current.onRequestExpand();
+        return;
+      }
+
+      const cell = curTown.analysis.cells[hit];
+      if (armed && !cell?.kind) {
+        propsRef.current.onPlaceArmed(hit);
+      } else {
+        propsRef.current.onSelectCell(hit);
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const delta = e.deltaY < 0 ? 0.1 : -0.1;
+      const next = Math.max(
+        0.65,
+        Math.min(1.65, Number((propsRef.current.zoom + delta).toFixed(2)))
+      );
+      propsRef.current.onZoomChange(next);
+    };
+
+    const onContextMenu = (e: MouseEvent) => {
+      if (propsRef.current.armedKind) {
+        e.preventDefault();
+        propsRef.current.onCancelArmed();
+      }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length === 1) {
+        const touch = e.touches[0];
+        dragRef.current = {
+          down: true,
+          moved: false,
+          startX: touch.clientX,
+          startY: touch.clientY,
+          origPanX: panRef.current.x,
+          origPanY: panRef.current.y,
+        };
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (e.touches.length === 1 && dragRef.current.down) {
+        const touch = e.touches[0];
+        const dx = touch.clientX - dragRef.current.startX;
+        const dy = touch.clientY - dragRef.current.startY;
+        if (Math.abs(dx) > 6 || Math.abs(dy) > 6) {
+          e.preventDefault();
+          dragRef.current.moved = true;
+          panRef.current = {
+            x: Math.max(-520, Math.min(520, dragRef.current.origPanX + dx)),
+            y: Math.max(-380, Math.min(380, dragRef.current.origPanY + dy)),
+          };
+        }
+      }
+    };
+
+    const onTouchEnd = (e: TouchEvent) => {
+      const wasDragged = dragRef.current.moved;
+      dragRef.current.down = false;
+      if (wasDragged || e.changedTouches.length === 0) return;
+      const touch = e.changedTouches[0];
+      const rect = canvas.getBoundingClientRect();
+      const mx = touch.clientX - rect.left;
+      const my = touch.clientY - rect.top;
+      const { tileW, tileH, ox, oy } = getLayout();
+      const hit = screenToCell(mx, my, ox, oy, tileW, tileH);
+      const { town: curTown, armedKind: armed } = propsRef.current;
+
+      if (hit === null) {
+        if (armed) propsRef.current.onCancelArmed();
+        else propsRef.current.onSelectCell(null);
+        return;
+      }
+      if (!isCellUnlocked(hit, curTown.landTier)) {
+        propsRef.current.onRequestExpand();
+        return;
+      }
+      const cell = curTown.analysis.cells[hit];
+      if (armed && !cell?.kind) {
+        propsRef.current.onPlaceArmed(hit);
+      } else {
+        propsRef.current.onSelectCell(hit);
+      }
+    };
+
+    canvas.addEventListener("mousedown", onMouseDown);
+    window.addEventListener("mousemove", onMouseMove);
+    window.addEventListener("mouseup", onMouseUp);
+    canvas.addEventListener("touchstart", onTouchStart, { passive: true });
+    canvas.addEventListener("touchmove", onTouchMove, { passive: false });
+    canvas.addEventListener("touchend", onTouchEnd);
+    canvas.addEventListener("wheel", onWheel, { passive: false });
+    canvas.addEventListener("contextmenu", onContextMenu);
+
+    let t = 0;
+
+    const spawnWalker = (
+      roadSet: Set<number>,
+      stationIdx: number,
+      roadNodes: number[],
+      initialSpread = false
+    ): Pedestrian => {
+      const start =
+        initialSpread && roadNodes.length > 0
+          ? roadNodes[Math.floor(Math.random() * roadNodes.length)]
+          : stationIdx;
+      const dest =
+        roadNodes[Math.floor(Math.random() * roadNodes.length)] ?? stationIdx;
+      const path = findRoadPath(start, dest, roadSet);
+      return {
+        path: path.length > 1 ? path : [start, dest],
+        stepIdx: 0,
+        t: Math.random(),
+        speed: 0.011 + Math.random() * 0.009,
+        shirt: SHIRTS[Math.floor(Math.random() * SHIRTS.length)],
+        hair: HAIRS[Math.floor(Math.random() * HAIRS.length)],
+        carryingBag: initialSpread ? Math.random() < 0.35 : false,
+        bubble: undefined,
+        bubbleTimer: 0,
+        offsetX: (Math.random() - 0.5) * 24,
+        offsetY: (Math.random() - 0.5) * 14,
+      };
+    };
+
+    const draw3DSpriteAt = (
+      kind: Exclude<TileKind, "road">,
+      px: number,
+      py: number,
+      tileW: number,
+      tileH: number,
+      z: number,
+      level: number,
+      alpha = 1
+    ) => {
+      const sprite = spritesRef.current[kind];
+      ctx.save();
+      ctx.globalAlpha = alpha;
+
+      // Ground contact shadow right under the cobblestone plinth
+      ctx.fillStyle = "rgba(38, 56, 36, 0.22)";
+      drawIsoDiamond(ctx, px + 3 * z, py + 4 * z, tileW * 0.96, tileH * 0.96);
+      ctx.fill();
+
+      if (sprite && sprite.complete && sprite.naturalWidth > 0) {
+        const size = tileW * (SPRITE_SCALE[kind] ?? 1.07);
+        const drawX = px - size / 2;
+        const drawY = py + tileH + 3.5 * z - size * 0.985;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(sprite, drawX, drawY, size, size);
+
+        // Subtle animated life on top of the 3D miniature!
+        if (alpha === 1) {
+          if (kind === "cafe" || kind === "bakery" || kind === "ramen") {
+            const puff = (t * 0.55 + px * 0.01) % 1;
+            const stX =
+              kind === "bakery"
+                ? px + size * 0.25
+                : kind === "ramen"
+                ? px - size * 0.08
+                : px;
+            const stY =
+              kind === "bakery"
+                ? drawY + size * 0.1
+                : drawY + size * 0.08;
+            ctx.fillStyle = `rgba(255, 252, 245, ${(1 - puff) * 0.52})`;
+            ctx.beginPath();
+            ctx.arc(
+              stX + Math.sin(t * 2 + puff * 4) * 3 * z,
+              stY - puff * 18 * z,
+              (2.6 + puff * 3.8) * z,
+              0,
+              Math.PI * 2
+            );
+            ctx.fill();
+          }
+
+          // Subtle prestige golden star badge for upgraded Lv.2 / Lv.3 buildings
+          if (level >= 2) {
+            const stars = "★".repeat(level);
+            const badgeY = drawY + size * 0.12;
+            ctx.font = `700 ${Math.round(9.5 * z)}px ui-sans-serif, system-ui, sans-serif`;
+            const bw = ctx.measureText(stars).width + 10 * z;
+            const bh = 14 * z;
+            ctx.fillStyle = "rgba(58, 45, 34, 0.82)";
+            ctx.beginPath();
+            ctx.roundRect(px - bw / 2, badgeY - bh / 2, bw, bh, 7 * z);
+            ctx.fill();
+            ctx.fillStyle = "#FCD34D";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(stars, px, badgeY + 0.5);
+          }
+        }
+      } else {
+        drawBuildingFallbackPlinth(ctx, kind, px, py, tileW, tileH);
+      }
+      ctx.restore();
+    };
+
+    const render = () => {
+      const speedMult = propsRef.current.simSpeed;
+      t += 0.016 * (speedMult === 0 ? 0.25 : speedMult);
+      const {
+        town: curTown,
+        theme: curTheme,
+        selectedCell: selCell,
+        armedKind: armed,
+      } = propsRef.current;
+      const palette = TOWN_THEMES[curTheme] || TOWN_THEMES.daylight;
+
+      // 1. Coastal Sunlit Sky & Sea Backdrop
+      const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+      skyGrad.addColorStop(0, palette.skyTop);
+      skyGrad.addColorStop(0.52, palette.skyBottom);
+      skyGrad.addColorStop(
+        1,
+        curTheme === "sunset"
+          ? "#F59E6C"
+          : curTheme === "sakura"
+          ? "#A5D8F3"
+          : "#82C6EC"
+      );
+      ctx.fillStyle = skyGrad;
+      ctx.fillRect(0, 0, width, height);
+
+      // Gentle sparkling sunlit sea ripples in lower horizon
+      ctx.save();
+      ctx.strokeStyle =
+        curTheme === "sunset"
+          ? "rgba(255, 245, 214, 0.34)"
+          : "rgba(255, 255, 255, 0.32)";
+      ctx.lineWidth = 1.5;
+      for (let i = 0; i < 14; i++) {
+        const wy = height * 0.58 + (i % 7) * (height * 0.058);
+        const wx =
+          ((i * 190 + t * (10 + (i % 3) * 4)) % (width + 160)) - 80;
+        const wl = 28 + (i % 4) * 14;
+        ctx.beginPath();
+        ctx.moveTo(wx, wy);
+        ctx.lineTo(wx + wl, wy);
+        ctx.stroke();
+      }
+      ctx.restore();
+
+      // Soft illustration clouds
+      ctx.fillStyle =
+        curTheme === "sunset"
+          ? "rgba(255, 240, 218, 0.62)"
+          : "rgba(255, 255, 255, 0.68)";
+      for (const cl of clouds) {
+        cl.x += cl.speed;
+        if (cl.x > width + 180) cl.x = -160;
+        const r = 24 * cl.scale;
+        ctx.beginPath();
+        ctx.arc(cl.x, cl.y, r, 0, Math.PI * 2);
+        ctx.arc(cl.x + r * 0.9, cl.y - r * 0.25, r * 0.85, 0, Math.PI * 2);
+        ctx.arc(cl.x + r * 1.7, cl.y + r * 0.08, r * 0.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      const { tileW, tileH, ox, oy, z } = getLayout();
+      const rimPadW = 46 * z;
+      const rimPadH = rimPadW * ISO_RATIO;
+      const islandW = tileW * GRID_SIZE + rimPadW;
+      const islandH = tileH * GRID_SIZE + rimPadH;
+      const islandTopY = oy - rimPadH * 0.5;
+      const earthDepth = 30 * z;
+
+      // Soft ambient water shadow beneath floating diorama island
+      ctx.fillStyle = "rgba(24, 62, 102, 0.18)";
+      ctx.beginPath();
+      ctx.ellipse(
+        ox,
+        islandTopY + islandH * 0.6 + earthDepth + 24 * z,
+        islandW * 0.49,
+        islandH * 0.35,
+        0,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      // Stratified terracotta & sandstone cliff sides
+      const drawCliff = (side: "left" | "right") => {
+        const edgeX = side === "left" ? ox - islandW / 2 : ox + islandW / 2;
+        const edgeY = islandTopY + islandH / 2;
+        const botY = islandTopY + islandH;
+
+        // Upper topsoil grass overhang lip
+        ctx.beginPath();
+        ctx.moveTo(edgeX, edgeY);
+        ctx.lineTo(ox, botY);
+        ctx.lineTo(ox, botY + 7 * z);
+        ctx.lineTo(edgeX, edgeY + 7 * z);
+        ctx.closePath();
+        ctx.fillStyle = side === "left" ? "#5CA255" : "#4A8B46";
+        ctx.fill();
+
+        // Warm clay rock strata
+        ctx.beginPath();
+        ctx.moveTo(edgeX, edgeY + 7 * z);
+        ctx.lineTo(ox, botY + 7 * z);
+        ctx.lineTo(ox, botY + earthDepth);
+        ctx.lineTo(edgeX, edgeY + earthDepth);
+        ctx.closePath();
+        ctx.fillStyle = side === "left" ? "#BD936B" : "#9E7652";
+        ctx.fill();
+
+        // Subtle darker lower bedrock band
+        ctx.beginPath();
+        ctx.moveTo(edgeX, edgeY + earthDepth * 0.65);
+        ctx.lineTo(ox, botY + earthDepth * 0.65);
+        ctx.lineTo(ox, botY + earthDepth);
+        ctx.lineTo(edgeX, edgeY + earthDepth);
+        ctx.closePath();
+        ctx.fillStyle = side === "left" ? "#A67C56" : "#876242";
+        ctx.fill();
+      };
+      drawCliff("left");
+      drawCliff("right");
+
+      // Lush meadow island rim deck
+      drawIsoDiamond(ctx, ox, islandTopY, islandW, islandH);
+      ctx.fillStyle = "#6FB667";
+      ctx.fill();
+      ctx.strokeStyle = "#528E4C";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      // Back perimeter trees (north-west & north-east edges, drawn behind buildings)
+      const backTreeOffsets: { r: number; c: number; v: "oak" | "cypress" | "sakura" }[] = [
+        { r: -0.42, c: 1.4, v: "oak" },
+        { r: -0.42, c: 3.1, v: "cypress" },
+        { r: -0.42, c: 6.4, v: "sakura" },
+        { r: -0.42, c: 8.2, v: "oak" },
+        { r: 1.5, c: -0.42, v: "cypress" },
+        { r: 4.2, c: -0.42, v: "sakura" },
+        { r: 7.4, c: -0.42, v: "oak" },
+      ];
+      for (const bt of backTreeOffsets) {
+        const pt = isoToScreen(bt.r, bt.c, ox, oy, tileW, tileH);
+        drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.92, bt.v, t);
+      }
+
+      // 2. Draw all 10x10 Ground Tiles
+      const hovered = hoveredRef.current;
+      const roadSet = new Set(curTown.analysis.roadNetworkIndices);
+
+      for (let sum = 0; sum <= (GRID_SIZE - 1) * 2; sum++) {
+        for (let r = 0; r < GRID_SIZE; r++) {
+          const c = sum - r;
+          if (c < 0 || c >= GRID_SIZE) continue;
+          const idx = r * GRID_SIZE + c;
+          const pt = isoToScreen(r, c, ox, oy, tileW, tileH);
+          const unlocked = isCellUnlocked(idx, curTown.landTier);
+          const cell = curTown.analysis.cells[idx];
+          const isHov = idx === hovered;
+          const isSel = idx === selCell;
+
+          if (cell?.kind === "road") {
+            const isWalkable = (rr: number, cc: number) => {
+              if (rr < 0 || rr >= GRID_SIZE || cc < 0 || cc >= GRID_SIZE)
+                return false;
+              const k = curTown.grid[rr * GRID_SIZE + cc]?.kind;
+              return k === "road" || k === "station";
+            };
+            drawRoadTile(ctx, pt.x, pt.y, tileW, tileH, {
+              n: isWalkable(r - 1, c),
+              s: isWalkable(r + 1, c),
+              e: isWalkable(r, c + 1),
+              w: isWalkable(r, c - 1),
+            });
+          } else {
+            drawIsoDiamond(ctx, pt.x, pt.y, tileW, tileH);
+            if (!unlocked) {
+              ctx.fillStyle = (r + c) % 2 === 0 ? "#9CC092" : "#92B788";
+              ctx.fill();
+              ctx.strokeStyle = "rgba(70, 102, 65, 0.16)";
+              ctx.lineWidth = 0.7;
+              ctx.stroke();
+              drawMeadowDecor(ctx, pt.x, pt.y, tileW, tileH, idx + 11, false);
+            } else {
+              ctx.fillStyle =
+                (r + c) % 2 === 0 ? palette.grassA : palette.grassB;
+              ctx.fill();
+              ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+              ctx.lineWidth = 0.75;
+              ctx.stroke();
+              if (!cell?.kind) {
+                drawMeadowDecor(ctx, pt.x, pt.y, tileW, tileH, idx + 3, true);
+              }
+            }
+          }
+
+          if (isSel || isHov) {
+            drawIsoDiamond(ctx, pt.x, pt.y, tileW, tileH);
+            ctx.fillStyle = !unlocked
+              ? "rgba(245, 158, 11, 0.18)"
+              : isSel
+              ? "rgba(252, 211, 77, 0.28)"
+              : "rgba(255, 255, 255, 0.22)";
+            ctx.fill();
+            ctx.strokeStyle = isSel ? "#D97706" : "rgba(255,255,255,0.9)";
+            ctx.lineWidth = isSel ? 2.2 : 1.4;
+            ctx.stroke();
+          }
+        }
+      }
+
+      // Draw subtle neat timber boundary frame around currently unlocked zone if not max tier
+      if (curTown.landTier < 2) {
+        const spec = LAND_TIERS[curTown.landTier];
+        const topPt = isoToScreen(spec.min, spec.min, ox, oy, tileW, tileH);
+        const rightPt = isoToScreen(spec.min, spec.max + 1, ox, oy, tileW, tileH);
+        const botPt = isoToScreen(spec.max + 1, spec.max + 1, ox, oy, tileW, tileH);
+        const leftPt = isoToScreen(spec.max + 1, spec.min, ox, oy, tileW, tileH);
+        ctx.save();
+        ctx.strokeStyle = "rgba(138, 102, 66, 0.65)";
+        ctx.lineWidth = 2 * z;
+        ctx.setLineDash([6 * z, 4 * z]);
+        ctx.beginPath();
+        ctx.moveTo(topPt.x, topPt.y);
+        ctx.lineTo(rightPt.x, rightPt.y);
+        ctx.lineTo(botPt.x, botPt.y);
+        ctx.lineTo(leftPt.x, leftPt.y);
+        ctx.closePath();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 3. Update & Bucket Lively Pedestrians along the Cobblestone Street
+      const stationCell = curTown.grid.find((c) => c.kind === "station");
+      const stationIdx = stationCell ? stationCell.cellIndex : 24;
+      const roadNodes = curTown.analysis.roadNetworkIndices;
+      const desiredWalkers = Math.min(
+        34,
+        Math.max(10, Math.round(curTown.analysis.totalVisitors * 0.32))
+      );
+
+      const isInitialFill = walkersRef.current.length === 0;
+      while (walkersRef.current.length < desiredWalkers && roadNodes.length > 0) {
+        walkersRef.current.push(
+          spawnWalker(roadSet, stationIdx, roadNodes, isInitialFill)
+        );
+      }
+      if (walkersRef.current.length > desiredWalkers) {
+        walkersRef.current.length = desiredWalkers;
+      }
+
+      const walkerBuckets = new Map<
+        number,
+        {
+          x: number;
+          y: number;
+          shirt: string;
+          hair: string;
+          carryingBag: boolean;
+          walkPhase: number;
+          bubble?: string;
+        }[]
+      >();
+
+      for (const wk of walkersRef.current) {
+        if (speedMult > 0) {
+          wk.t += wk.speed * speedMult;
+        }
+        if (wk.bubbleTimer > 0) {
+          wk.bubbleTimer--;
+          if (wk.bubbleTimer === 0) wk.bubble = undefined;
+        }
+
+        if (wk.t >= 1) {
+          wk.t = 0;
+          wk.stepIdx++;
+          if (wk.stepIdx >= wk.path.length - 1) {
+            const arrivedCell = wk.path[wk.path.length - 1];
+            const r = Math.floor(arrivedCell / GRID_SIZE);
+            const c = arrivedCell % GRID_SIZE;
+            const adj = [
+              r > 0 ? (r - 1) * GRID_SIZE + c : -1,
+              r < GRID_SIZE - 1 ? (r + 1) * GRID_SIZE + c : -1,
+              c > 0 ? r * GRID_SIZE + (c - 1) : -1,
+              c < GRID_SIZE - 1 ? r * GRID_SIZE + (c + 1) : -1,
+            ];
+            const nearbyShop = adj
+              .filter((n) => n >= 0)
+              .map((n) => curTown.analysis.cells[n])
+              .find((cl) => cl?.kind && TILES[cl.kind].isShop);
+
+            if (nearbyShop && nearbyShop.kind) {
+              wk.carryingBag = true;
+              if (Math.random() < 0.24) {
+                const def = TILES[nearbyShop.kind];
+                wk.bubble =
+                  nearbyShop.mood === "偏贵"
+                    ? "有点贵"
+                    : nearbyShop.crowded
+                    ? "排队中"
+                    : `+¥${def.baseTicket}`;
+                wk.bubbleTimer = 54;
+              }
+            }
+
+            const nextDest =
+              roadNodes[Math.floor(Math.random() * roadNodes.length)] ??
+              stationIdx;
+            const nextPath = findRoadPath(arrivedCell, nextDest, roadSet);
+            wk.path = nextPath.length > 1 ? nextPath : [arrivedCell, nextDest];
+            wk.stepIdx = 0;
+          }
+        }
+
+        const c0 = wk.path[wk.stepIdx] ?? stationIdx;
+        const c1 = wk.path[wk.stepIdx + 1] ?? c0;
+        const r0 = Math.floor(c0 / GRID_SIZE);
+        const col0 = c0 % GRID_SIZE;
+        const r1 = Math.floor(c1 / GRID_SIZE);
+        const col1 = c1 % GRID_SIZE;
+        const curR = r0 + (r1 - r0) * wk.t;
+        const curC = col0 + (col1 - col0) * wk.t;
+        const pos = isoToScreen(curR, curC, ox, oy, tileW, tileH);
+        const bucket = Math.min(
+          (GRID_SIZE - 1) * 2,
+          Math.max(0, Math.round(curR + curC))
+        );
+        const arr = walkerBuckets.get(bucket) || [];
+        arr.push({
+          x: pos.x + wk.offsetX * z,
+          y: pos.y + tileH * 0.56 + wk.offsetY * z,
+          shirt: wk.shirt,
+          hair: wk.hair,
+          carryingBag: wk.carryingBag,
+          walkPhase: t * 10 + wk.offsetX,
+          bubble: wk.bubble,
+        });
+        walkerBuckets.set(bucket, arr);
+      }
+
+      // 4. Painter's Depth Sort: Interleave 3D Building Sprites & Walking Pedestrians!
+      const deferredTooltips: {
+        x: number;
+        y: number;
+        text: string;
+        kind: "warn" | "crowd" | "info";
+      }[] = [];
+
+      for (let sum = 0; sum <= (GRID_SIZE - 1) * 2; sum++) {
+        for (let r = 0; r < GRID_SIZE; r++) {
+          const c = sum - r;
+          if (c < 0 || c >= GRID_SIZE) continue;
+          const idx = r * GRID_SIZE + c;
+          const cell = curTown.analysis.cells[idx];
+          const pt = isoToScreen(r, c, ox, oy, tileW, tileH);
+
+          if (cell?.kind && cell.kind !== "road") {
+            draw3DSpriteAt(
+              cell.kind,
+              pt.x,
+              pt.y,
+              tileW,
+              tileH,
+              z,
+              cell.level,
+              1
+            );
+
+            if (idx === hovered || idx === selCell) {
+              const def = TILES[cell.kind];
+              const suffix =
+                cell.mood === "未通道路"
+                  ? " · 未通步行街"
+                  : cell.mood === "排队拥挤"
+                  ? " · 排队中"
+                  : def.isShop
+                  ? ` · +¥${cell.projectedRevenue}`
+                  : "";
+              deferredTooltips.push({
+                x: pt.x,
+                y: pt.y - 34 * z,
+                text: def.isShop
+                  ? `${def.shortName} Lv.${cell.level}${suffix}`
+                  : def.name,
+                kind:
+                  cell.mood === "未通道路"
+                    ? "warn"
+                    : cell.mood === "排队拥挤"
+                    ? "crowd"
+                    : "info",
+              });
+            } else if (cell.mood === "未通道路" || cell.mood === "排队拥挤") {
+              // Subtle compact corner pip so ornate 3D rooftops stay 100% unobstructed
+              deferredTooltips.push({
+                x: pt.x + tileW * 0.28,
+                y: pt.y - 10 * z,
+                text: cell.mood === "未通道路" ? "!" : "+",
+                kind: cell.mood === "未通道路" ? "warn" : "crowd",
+              });
+            }
+          } else if (
+            armed &&
+            idx === hovered &&
+            isCellUnlocked(idx, curTown.landTier) &&
+            !cell?.kind
+          ) {
+            if (armed === "road") {
+              ctx.save();
+              ctx.globalAlpha = 0.72;
+              drawRoadTile(ctx, pt.x, pt.y, tileW, tileH, {
+                n: true,
+                s: true,
+                e: true,
+                w: true,
+              });
+              ctx.restore();
+            } else {
+              draw3DSpriteAt(armed, pt.x, pt.y, tileW, tileH, z, 1, 0.74);
+            }
+          }
+        }
+
+        const rowWalkers = walkerBuckets.get(sum);
+        if (rowWalkers) {
+          for (const w of rowWalkers) {
+            drawTownPerson(
+              ctx,
+              w.x,
+              w.y,
+              w.shirt,
+              w.hair,
+              w.carryingBag,
+              w.walkPhase,
+              z,
+              w.bubble
+            );
+          }
+        }
+      }
+
+      // Front perimeter trees framing the sunlit cliff rim
+      const frontTrees: { r: number; c: number; v: "oak" | "cypress" | "sakura" }[] = [
+        { r: 9.52, c: 2.3, v: "sakura" },
+        { r: 9.52, c: 6.7, v: "cypress" },
+        { r: 2.5, c: 9.52, v: "oak" },
+        { r: 6.8, c: 9.52, v: "sakura" },
+      ];
+      for (const ft of frontTrees) {
+        const pt = isoToScreen(ft.r, ft.c, ox, oy, tileW, tileH);
+        drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.94, ft.v, t);
+      }
+
+      // 5. Crisp Floating Tooltips & Compact Status Pips (never obstructing 3D rooftops)
+      for (const tip of deferredTooltips) {
+        ctx.save();
+        const isPip = tip.text.length === 1;
+        if (isPip) {
+          ctx.fillStyle = tip.kind === "warn" ? "#DC2626" : "#D97706";
+          ctx.beginPath();
+          ctx.arc(tip.x, tip.y, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#FFFBF2";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
+          ctx.fillStyle = "#FFFFFF";
+          ctx.font = "800 10.5px ui-sans-serif, system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tip.text, tip.x, tip.y + 0.5);
+        } else {
+          ctx.font = "700 11px ui-sans-serif, system-ui, sans-serif";
+          const tw = ctx.measureText(tip.text).width + 16;
+          const bg =
+            tip.kind === "warn"
+              ? "#DC2626"
+              : tip.kind === "crowd"
+              ? "#D97706"
+              : "rgba(255, 251, 242, 0.96)";
+          const fg = tip.kind === "info" ? "#3A2D22" : "#FFFFFF";
+          ctx.fillStyle = bg;
+          ctx.beginPath();
+          ctx.roundRect(tip.x - tw / 2, tip.y - 9, tw, 20, 10);
+          ctx.fill();
+          if (tip.kind === "info") {
+            ctx.strokeStyle = "#8A7155";
+            ctx.lineWidth = 1.2;
+            ctx.stroke();
+          }
+          ctx.fillStyle = fg;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(tip.text, tip.x, tip.y + 1);
+        }
+        ctx.restore();
+      }
+
+      // 6. Subtle Wooden Signpost on Locked Boundary for Land Expansion
+      if (curTown.landTier < 2) {
+        const nextSpec = LAND_TIERS[curTown.landTier + 1];
+        const signPt = isoToScreen(
+          curTown.landTier === 0 ? 8.3 : 9.2,
+          4.5,
+          ox,
+          oy,
+          tileW,
+          tileH
+        );
+        const label = `扩建 ${nextSpec.name.split(" ")[1]} · ¥${nextSpec.costCash.toLocaleString()}`;
+        ctx.save();
+        ctx.font = "700 11px ui-sans-serif, system-ui, sans-serif";
+        const tw = ctx.measureText(label).width + 20;
+        const sy = signPt.y + 6 + Math.sin(t * 2.5) * 2.5;
+        ctx.fillStyle = "rgba(255, 250, 238, 0.95)";
+        ctx.strokeStyle = "#9C7652";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.roundRect(signPt.x - tw / 2, sy, tw, 22, 11);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#6B4A2D";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, signPt.x, sy + 11.5);
+        ctx.restore();
+      }
+
+      // 7. Gentle Floating Sakura Petals (always subtle, richer in Sakura theme)
+      const petalCount = curTheme === "sakura" ? 18 : 7;
+      ctx.save();
+      for (let i = 0; i < petalCount; i++) {
+        const p = petalsRef.current[i];
+        if (!p) continue;
+        p.x += p.vx + Math.sin(t + i) * 0.25;
+        p.y += p.vy;
+        p.rot += 0.025;
+        if (p.x > width + 20) p.x = -20;
+        if (p.y > height + 20) {
+          p.y = -20;
+          p.x = Math.random() * width;
+        }
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(p.rot);
+        ctx.fillStyle =
+          curTheme === "sunset"
+            ? "rgba(254, 215, 170, 0.65)"
+            : "rgba(251, 182, 206, 0.72)";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // 8. Sunset Golden Warm Wash
+      if (curTheme === "sunset") {
+        ctx.fillStyle = "rgba(251, 146, 60, 0.07)";
+        ctx.fillRect(0, 0, width, height);
+      }
+
+      // 9. Festival Fireworks if active
+      if (curTown.festivalActive && Math.random() < 0.05) {
+        const fx = width * (0.2 + Math.random() * 0.6);
+        const fy = height * (0.14 + Math.random() * 0.24);
+        const fCol = SHIRTS[Math.floor(Math.random() * SHIRTS.length)];
+        for (let i = 0; i < 16; i++) {
+          const ang = (Math.PI * 2 * i) / 16;
+          sparksRef.current.push({
+            x: fx,
+            y: fy,
+            vx: Math.cos(ang) * (1.8 + Math.random() * 2),
+            vy: Math.sin(ang) * (1.8 + Math.random() * 2),
+            life: 0,
+            maxLife: 40,
+            size: 3,
+            color: fCol,
+          });
+        }
+      }
+
+      // 10. Sparks & Floating Coin Labels
+      const nextSparks: Spark[] = [];
+      for (const s of sparksRef.current) {
+        s.life++;
+        if (s.life >= s.maxLife) continue;
+        s.x += s.vx;
+        s.y += s.vy;
+        s.vy += 0.05;
+        const a = 1 - s.life / s.maxLife;
+        ctx.globalAlpha = a;
+        ctx.fillStyle = s.color;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.size * a, 0, Math.PI * 2);
+        ctx.fill();
+        nextSparks.push(s);
+      }
+      ctx.globalAlpha = 1;
+      sparksRef.current = nextSparks;
+
+      const nextCoins: FloatingCoin[] = [];
+      for (const cn of coinsRef.current) {
+        cn.life++;
+        if (cn.life >= cn.maxLife) continue;
+        cn.y += cn.vy;
+        const a =
+          cn.life < 10
+            ? cn.life / 10
+            : Math.max(0, 1 - (cn.life - 45) / (cn.maxLife - 45));
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.font = "800 15px ui-sans-serif, system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.lineWidth = 3.2;
+        ctx.strokeStyle = "#3A2D22";
+        ctx.strokeText(cn.text, cn.x, cn.y);
+        ctx.fillStyle = cn.color;
+        ctx.fillText(cn.text, cn.x, cn.y);
+        ctx.restore();
+        nextCoins.push(cn);
+      }
+      coinsRef.current = nextCoins;
+
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener("resize", resize);
+      canvas.removeEventListener("mousedown", onMouseDown);
+      window.removeEventListener("mousemove", onMouseMove);
+      window.removeEventListener("mouseup", onMouseUp);
+      canvas.removeEventListener("touchstart", onTouchStart);
+      canvas.removeEventListener("touchmove", onTouchMove);
+      canvas.removeEventListener("touchend", onTouchEnd);
+      canvas.removeEventListener("wheel", onWheel);
+      canvas.removeEventListener("contextmenu", onContextMenu);
+    };
+  }, []);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="fixed inset-0 z-0 h-screen w-screen select-none"
+    />
+  );
+}
