@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { getDb, withTransaction } from "./db";
 import {
   CREDIT_SERVICES,
+  getDemolishRefund,
   GRID_SIZE,
   isCellUnlocked,
   LAND_TIERS,
@@ -697,7 +698,7 @@ export function demolishCell(userId: string, cellIndex: number) {
     if (cell.kind === "station") throw new Error("巴士站不可拆除");
 
     const def = TILES[cell.kind];
-    const refund = Math.round(def.buildCost * 0.6 * cell.level);
+    const refund = getDemolishRefund(cell.kind, cell.level);
     grid[cellIndex] = {
       cellIndex,
       kind: null,
@@ -717,7 +718,96 @@ export function demolishCell(userId: string, cellIndex: number) {
       now,
       town.id
     );
-    return { refund };
+    db.prepare(
+      "INSERT INTO action_logs (id, town_id, day, type, summary, delta_cash, created_at) VALUES (?, ?, ?, 'demolish', ?, ?, ?)"
+    ).run(
+      `log_${crypto.randomBytes(6).toString("hex")}`,
+      town.id,
+      town.day,
+      `拆除 ${def.name}，自动返还金币 +¥${refund}`,
+      refund,
+      now
+    );
+    return { refund, kind: def.kind, name: def.name };
+  });
+}
+
+export function moveOrSwapCell(
+  userId: string,
+  fromIndex: number,
+  toIndex: number
+) {
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    if (
+      !Number.isInteger(fromIndex) ||
+      !Number.isInteger(toIndex) ||
+      fromIndex < 0 ||
+      fromIndex >= GRID_SIZE * GRID_SIZE ||
+      toIndex < 0 ||
+      toIndex >= GRID_SIZE * GRID_SIZE
+    ) {
+      throw new Error("无效的地块坐标");
+    }
+    if (fromIndex === toIndex) {
+      return { moved: false, swapped: false };
+    }
+    if (
+      !isCellUnlocked(fromIndex, town.land_tier) ||
+      !isCellUnlocked(toIndex, town.land_tier)
+    ) {
+      throw new Error("目标区域尚未扩建开放");
+    }
+
+    const grid = JSON.parse(town.grid_json) as CellState[];
+    const src = grid[fromIndex];
+    const dst = grid[toIndex];
+    if (!src || !src.kind) throw new Error("起始地块为空，无法移动");
+
+    const swapped = Boolean(dst?.kind);
+    grid[toIndex] = { ...src, cellIndex: toIndex };
+    grid[fromIndex] = swapped
+      ? { ...dst, cellIndex: fromIndex }
+      : {
+          cellIndex: fromIndex,
+          kind: null,
+          level: 0,
+          staff: 0,
+          pricing: "standard",
+        };
+
+    const now = new Date().toISOString();
+    db.prepare(
+      "UPDATE towns SET grid_json = ?, updated_at = ? WHERE id = ?"
+    ).run(JSON.stringify(grid), now, town.id);
+
+    return {
+      moved: true,
+      swapped,
+      fromIndex,
+      toIndex,
+      movedName: TILES[src.kind].shortName,
+    };
+  });
+}
+
+export function collectLiveSales(userId: string, amount: number) {
+  const clean = Math.min(5000, Math.max(0, Math.round(amount)));
+  if (clean <= 0) return { credited: 0 };
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const grid = JSON.parse(town.grid_json) as CellState[];
+    const newCash = town.cash + clean;
+    const now = new Date().toISOString();
+    db.prepare(
+      "UPDATE towns SET cash = ?, net_worth = ?, updated_at = ? WHERE id = ?"
+    ).run(
+      newCash,
+      calculateNetWorth(grid, town.land_tier, newCash),
+      now,
+      town.id
+    );
+    return { credited: clean, cash: newCash };
   });
 }
 

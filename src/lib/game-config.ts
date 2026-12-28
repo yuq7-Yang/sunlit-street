@@ -61,6 +61,17 @@ export const LEVEL_VISUAL_PREVIEW: Record<number, string> = {
   3: "满级旗舰：双层金边大理石露台 + 专属屋顶旗帜/探照灯与星辉特效",
 };
 
+export function getDemolishRefund(kind: TileKind, level: number): number {
+  if (kind === "station") return 0;
+  if (kind === "monument") return 1200;
+  const def = TILES[kind];
+  let invested = def.buildCost;
+  for (let lv = 1; lv < Math.max(1, level); lv++) {
+    invested += Math.round(def.buildCost * Math.pow(1.45, lv));
+  }
+  return Math.round(invested * 0.8);
+}
+
 export const TILES: Record<TileKind, TileDef> = {
   road: {
     kind: "road",

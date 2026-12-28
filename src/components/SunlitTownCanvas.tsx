@@ -110,6 +110,36 @@ const SHIRTS = [
 ];
 const HAIRS = ["#2F2620", "#593E2B", "#825432", "#262C36", "#9E6A3B"];
 
+// Varied personality-filled visitor speech bubbles per building & context!
+const SHOP_BUBBLES: Record<TileKind, string[]> = {
+  cafe: ["拿铁真香!", "拉花好好看", "露天座好舒服", "续杯冰美式", "街角好惬意"],
+  bakery: ["牛角包刚出炉!", "麦香飘老远", "外酥里软~", "带根法棍回家", "现烤太香了"],
+  ramen: ["豚骨汤好浓!", "加颗溏心蛋", "热呼呼真爽", "再来一碗面", "汤底喝光光"],
+  bookstore: ["淘到好书啦", "书店好安静", "买本画册~", "书香配咖啡", "挑本小说看"],
+  park: ["樱花开真美", "喷泉好凉快", "拍张打卡照!", "坐会儿歇歇", "微风太舒服"],
+  boutique: ["新款上架啦!", "橱窗好精致", "这件必买!", "逛停不下来", "提袋满满~"],
+  cinema: ["大片开场咯!", "买桶爆米花", "音效太震撼", "二刷经典片", "红毯好复古"],
+  monument: ["钟声好好听", "地标打卡✓", "钟楼真气派", "拍照留念!"],
+  station: ["刚下巴士!", "今天来逛街", "听说这超火", "出发逛吃~"],
+  road: ["石板路真美", "晴空街好逛", "今天好热闹", "下次带朋友来", "好治愈的小岛", "逛吃逛吃~"],
+};
+
+const CROWDED_BUBBLES = ["人好多呀", "排会儿队吧", "生意太火了", "稍微等一下"];
+const PREMIUM_BUBBLES = ["有点小贵~", "精品确实贵", "咬牙买一次", "精致但小贵"];
+
+let lastPickedBubble = "";
+function pickVariedBubble(pool: string[]): string {
+  if (pool.length <= 1) return pool[0] || "好逛!";
+  for (let tries = 0; tries < 4; tries++) {
+    const pick = pool[Math.floor(Math.random() * pool.length)];
+    if (pick !== lastPickedBubble) {
+      lastPickedBubble = pick;
+      return pick;
+    }
+  }
+  return pool[0];
+}
+
 const BASE_TILE_W = 98;
 const ISO_RATIO = 0.577; // Exact 30-degree isometric ratio matching 3D dioramas
 
@@ -149,12 +179,17 @@ export function SunlitTownCanvas({
   theme,
   selectedCell,
   armedKind,
+  movingFromCell = null,
   zoom,
   simSpeed,
   fxBatch,
+  liveShopEarned = {},
   onSelectCell,
   onPlaceArmed,
   onCancelArmed,
+  onMoveCell,
+  onCancelMove,
+  onShopSale,
   onRequestExpand,
   onZoomChange,
   onMapInteract,
@@ -164,12 +199,17 @@ export function SunlitTownCanvas({
   theme: TownThemeId;
   selectedCell: number | null;
   armedKind: TileKind | null;
+  movingFromCell?: number | null;
   zoom: number;
   simSpeed: 0 | 1 | 2;
   fxBatch: TownFxEvent[];
+  liveShopEarned?: Record<number, number>;
   onSelectCell: (cellIndex: number | null) => void;
   onPlaceArmed: (cellIndex: number) => void;
   onCancelArmed: () => void;
+  onMoveCell?: (fromIndex: number, toIndex: number) => void;
+  onCancelMove?: () => void;
+  onShopSale?: (cellIndex: number, amount: number) => void;
   onRequestExpand: () => void;
   onZoomChange: (nextZoom: number) => void;
   onMapInteract?: () => void;
@@ -200,11 +240,16 @@ export function SunlitTownCanvas({
     theme,
     selectedCell,
     armedKind,
+    movingFromCell,
     zoom,
     simSpeed,
+    liveShopEarned,
     onSelectCell,
     onPlaceArmed,
     onCancelArmed,
+    onMoveCell,
+    onCancelMove,
+    onShopSale,
     onRequestExpand,
     onZoomChange,
     onMapInteract,
@@ -216,11 +261,16 @@ export function SunlitTownCanvas({
       theme,
       selectedCell,
       armedKind,
+      movingFromCell,
       zoom,
       simSpeed,
+      liveShopEarned,
       onSelectCell,
       onPlaceArmed,
       onCancelArmed,
+      onMoveCell,
+      onCancelMove,
+      onShopSale,
       onRequestExpand,
       onZoomChange,
       onMapInteract,
@@ -444,16 +494,27 @@ export function SunlitTownCanvas({
       const my = e.clientY - rect.top;
       const { tileW, tileH, ox, oy } = getLayout();
       const hit = screenToCell(mx, my, ox, oy, tileW, tileH);
-      const { town: curTown, armedKind: armed } = propsRef.current;
+      const {
+        town: curTown,
+        armedKind: armed,
+        movingFromCell: movingFrom,
+      } = propsRef.current;
 
       if (hit === null) {
-        if (armed) propsRef.current.onCancelArmed();
+        if (movingFrom !== null) propsRef.current.onCancelMove?.();
+        else if (armed) propsRef.current.onCancelArmed();
         else propsRef.current.onSelectCell(null);
         return;
       }
 
       if (!isCellUnlocked(hit, curTown.landTier)) {
         propsRef.current.onRequestExpand();
+        return;
+      }
+
+      if (movingFrom !== null) {
+        if (hit === movingFrom) propsRef.current.onCancelMove?.();
+        else propsRef.current.onMoveCell?.(movingFrom, hit);
         return;
       }
 
@@ -477,7 +538,10 @@ export function SunlitTownCanvas({
     };
 
     const onContextMenu = (e: MouseEvent) => {
-      if (propsRef.current.armedKind) {
+      if (propsRef.current.movingFromCell !== null) {
+        e.preventDefault();
+        propsRef.current.onCancelMove?.();
+      } else if (propsRef.current.armedKind) {
         e.preventDefault();
         propsRef.current.onCancelArmed();
       }
@@ -526,15 +590,25 @@ export function SunlitTownCanvas({
       const my = touch.clientY - rect.top;
       const { tileW, tileH, ox, oy } = getLayout();
       const hit = screenToCell(mx, my, ox, oy, tileW, tileH);
-      const { town: curTown, armedKind: armed } = propsRef.current;
+      const {
+        town: curTown,
+        armedKind: armed,
+        movingFromCell: movingFrom,
+      } = propsRef.current;
 
       if (hit === null) {
-        if (armed) propsRef.current.onCancelArmed();
+        if (movingFrom !== null) propsRef.current.onCancelMove?.();
+        else if (armed) propsRef.current.onCancelArmed();
         else propsRef.current.onSelectCell(null);
         return;
       }
       if (!isCellUnlocked(hit, curTown.landTier)) {
         propsRef.current.onRequestExpand();
+        return;
+      }
+      if (movingFrom !== null) {
+        if (hit === movingFrom) propsRef.current.onCancelMove?.();
+        else propsRef.current.onMoveCell?.(movingFrom, hit);
         return;
       }
       const cell = curTown.analysis.cells[hit];
@@ -569,6 +643,15 @@ export function SunlitTownCanvas({
       const dest =
         roadNodes[Math.floor(Math.random() * roadNodes.length)] ?? stationIdx;
       const path = findRoadPath(start, dest, roadSet);
+      const starterBubbles = [
+        "今天天气真好！",
+        "去前面逛逛～",
+        "这条街好漂亮！",
+        "咖啡好香啊～",
+        "听说拉面超赞！",
+        "面包刚出炉诶！",
+      ];
+      const giveInitialBubble = initialSpread && Math.random() < 0.38;
       return {
         path: path.length > 1 ? path : [start, dest],
         stepIdx: 0,
@@ -577,8 +660,8 @@ export function SunlitTownCanvas({
         shirt: SHIRTS[Math.floor(Math.random() * SHIRTS.length)],
         hair: HAIRS[Math.floor(Math.random() * HAIRS.length)],
         carryingBag: initialSpread ? Math.random() < 0.35 : false,
-        bubble: undefined,
-        bubbleTimer: 0,
+        bubble: giveInitialBubble ? pickVariedBubble(starterBubbles) : undefined,
+        bubbleTimer: giveInitialBubble ? 80 + Math.floor(Math.random() * 55) : 0,
         offsetX: (Math.random() - 0.5) * 24,
         offsetY: (Math.random() - 0.5) * 14,
       };
@@ -1096,17 +1179,38 @@ export function SunlitTownCanvas({
             }
           }
 
-          if (isSel || isHov) {
+          if (isSel || isHov || idx === propsRef.current.movingFromCell) {
             drawIsoDiamond(ctx, pt.x, pt.y, tileW, tileH);
+            const isMoveSrc = idx === propsRef.current.movingFromCell;
+            const isMoveDest =
+              propsRef.current.movingFromCell !== null &&
+              isHov &&
+              unlocked &&
+              !isMoveSrc;
             ctx.fillStyle = !unlocked
               ? "rgba(245, 158, 11, 0.18)"
+              : isMoveSrc
+              ? "rgba(14, 165, 233, 0.28)"
+              : isMoveDest
+              ? "rgba(56, 189, 248, 0.28)"
               : isSel
               ? "rgba(252, 211, 77, 0.28)"
               : "rgba(255, 255, 255, 0.22)";
             ctx.fill();
-            ctx.strokeStyle = isSel ? "#D97706" : "rgba(255,255,255,0.9)";
-            ctx.lineWidth = isSel ? 2.2 : 1.4;
+            ctx.save();
+            ctx.strokeStyle = isMoveSrc
+              ? "#0284C7"
+              : isMoveDest
+              ? "#0EA5E9"
+              : isSel
+              ? "#D97706"
+              : "rgba(255,255,255,0.9)";
+            ctx.lineWidth = isMoveSrc || isMoveDest ? 2.6 : isSel ? 2.2 : 1.4;
+            if (isMoveSrc) {
+              ctx.setLineDash([6, 4]);
+            }
             ctx.stroke();
+            ctx.restore();
           }
         }
       }
@@ -1186,23 +1290,75 @@ export function SunlitTownCanvas({
               c > 0 ? r * GRID_SIZE + (c - 1) : -1,
               c < GRID_SIZE - 1 ? r * GRID_SIZE + (c + 1) : -1,
             ];
-            const nearbyShop = adj
+            const nearbyList = adj
               .filter((n) => n >= 0)
               .map((n) => curTown.analysis.cells[n])
-              .find((cl) => cl?.kind && TILES[cl.kind].isShop);
+              .filter((cl) => Boolean(cl?.kind && cl.kind !== "road"));
+            const nearbyShop = nearbyList.find(
+              (cl) => cl?.kind && TILES[cl.kind].isShop && cl.connectedToRoad
+            );
+            const nearbyAny = nearbyShop || nearbyList[0];
 
             if (nearbyShop && nearbyShop.kind) {
               wk.carryingBag = true;
-              if (Math.random() < 0.24) {
+              // Real-time dynamic per-customer purchase!
+              if (speedMult > 0 && Math.random() < 0.42) {
                 const def = TILES[nearbyShop.kind];
-                wk.bubble =
-                  nearbyShop.mood === "偏贵"
-                    ? "有点贵"
-                    : nearbyShop.crowded
-                    ? "排队中"
-                    : `+¥${def.baseTicket}`;
-                wk.bubbleTimer = 54;
+                const variance = 0.78 + Math.random() * 0.44;
+                const priceMult =
+                  nearbyShop.pricing === "premium"
+                    ? 1.32
+                    : nearbyShop.pricing === "budget"
+                    ? 0.85
+                    : 1.0;
+                const comboMult = 1 + (nearbyShop.comboBonusPct || 0) / 100;
+                const lvlMult = 1 + (nearbyShop.level - 1) * 0.35;
+                const dynamicSale = Math.max(
+                  12,
+                  Math.round(
+                    def.baseTicket *
+                      priceMult *
+                      comboMult *
+                      lvlMult *
+                      variance
+                  )
+                );
+
+                // Pop floating golden coin right over the building that just made a sale!
+                const sr = Math.floor(nearbyShop.cellIndex / GRID_SIZE);
+                const scCol = nearbyShop.cellIndex % GRID_SIZE;
+                const sPt = isoToScreen(sr, scCol, ox, oy, tileW, tileH);
+                coinsRef.current.push({
+                  x: sPt.x + (Math.random() - 0.5) * 18 * z,
+                  y: sPt.y - 16 * z,
+                  vy: -0.65,
+                  life: 0,
+                  maxLife: 62,
+                  text: `+¥${dynamicSale}`,
+                  color: "#FDE047",
+                });
+                propsRef.current.onShopSale?.(nearbyShop.cellIndex, dynamicSale);
               }
+
+              // Varied personality-filled speech bubbles per shop type & condition!
+              if (Math.random() < 0.46) {
+                const pool =
+                  nearbyShop.mood === "偏贵"
+                    ? PREMIUM_BUBBLES
+                    : nearbyShop.crowded && Math.random() < 0.45
+                    ? CROWDED_BUBBLES
+                    : SHOP_BUBBLES[nearbyShop.kind] || SHOP_BUBBLES.road;
+                wk.bubble = pickVariedBubble(pool);
+                wk.bubbleTimer = 78;
+              }
+            } else if (nearbyAny && nearbyAny.kind && Math.random() < 0.32) {
+              wk.bubble = pickVariedBubble(
+                SHOP_BUBBLES[nearbyAny.kind] || SHOP_BUBBLES.road
+              );
+              wk.bubbleTimer = 72;
+            } else if (Math.random() < 0.18) {
+              wk.bubble = pickVariedBubble(SHOP_BUBBLES.road);
+              wk.bubbleTimer = 68;
             }
 
             const nextDest =
@@ -1292,25 +1448,45 @@ export function SunlitTownCanvas({
                   : cell.mood === "排队拥挤"
                   ? "拥挤"
                   : cell.mood;
+              const liveTotal = propsRef.current.liveShopEarned[idx] || 0;
               shopHudTags.push({
                 x: pt.x,
                 y: pt.y + tileH + 5 * z,
-                revText: `+¥${cell.projectedRevenue}`,
+                revText:
+                  liveTotal > 0
+                    ? `实收¥${liveTotal}`
+                    : `预¥${cell.projectedRevenue}`,
                 mood: shortMood,
                 moodColor,
                 staff: cell.staff,
               });
             }
 
-            if (idx === hovered || idx === selCell) {
+            if (
+              propsRef.current.movingFromCell !== null &&
+              idx === hovered &&
+              isCellUnlocked(idx, curTown.landTier) &&
+              idx !== propsRef.current.movingFromCell
+            ) {
               const def = TILES[cell.kind];
+              deferredTooltips.push({
+                x: pt.x,
+                y: pt.y - 34 * z,
+                text: `点击与「${def.shortName}」互换位置`,
+                kind: "info",
+              });
+            } else if (idx === hovered || idx === selCell) {
+              const def = TILES[cell.kind];
+              const liveTotal = propsRef.current.liveShopEarned[idx] || 0;
               const suffix =
                 cell.mood === "未通道路"
                   ? " · 未通步行街"
                   : cell.mood === "排队拥挤"
                   ? " · 排队中"
                   : def.isShop
-                  ? ` · +¥${cell.projectedRevenue}`
+                  ? liveTotal > 0
+                    ? ` · 实收¥${liveTotal}`
+                    : ` · 预+¥${cell.projectedRevenue}`
                   : "";
               deferredTooltips.push({
                 x: pt.x,
@@ -1332,6 +1508,47 @@ export function SunlitTownCanvas({
                 y: pt.y - 10 * z,
                 text: cell.mood === "未通道路" ? "!" : "+",
                 kind: cell.mood === "未通道路" ? "warn" : "crowd",
+              });
+            }
+          } else if (
+            propsRef.current.movingFromCell !== null &&
+            idx === hovered &&
+            isCellUnlocked(idx, curTown.landTier) &&
+            idx !== propsRef.current.movingFromCell
+          ) {
+            const srcCell =
+              curTown.grid[propsRef.current.movingFromCell];
+            if (srcCell?.kind) {
+              if (srcCell.kind === "road") {
+                ctx.save();
+                ctx.globalAlpha = 0.78;
+                drawRoadTile(ctx, pt.x, pt.y, tileW, tileH, {
+                  n: true,
+                  s: true,
+                  e: true,
+                  w: true,
+                });
+                ctx.restore();
+              } else {
+                draw3DSpriteAt(
+                  srcCell.kind,
+                  pt.x,
+                  pt.y,
+                  tileW,
+                  tileH,
+                  z,
+                  srcCell.level || 1,
+                  0.76
+                );
+              }
+              deferredTooltips.push({
+                x: pt.x,
+                y: pt.y - 26 * z,
+                text:
+                  cell?.kind === "road"
+                    ? "点击与「步行街」互换位置"
+                    : "点击移到此处",
+                kind: "info",
               });
             }
           } else if (

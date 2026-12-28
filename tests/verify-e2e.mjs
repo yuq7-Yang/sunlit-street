@@ -117,7 +117,7 @@ async function run() {
   assert.equal(th.status, 200, th.text);
   assert.equal(th.json.snapshot.user.credits, 0);
 
-  console.log("6. Testing settle_day & event handling...");
+  console.log("6. Testing settle_day, dynamic live sales, move/swap road & building, and 80% demolish coin refund...");
   const dayRes = await action(jar, { action: "settle_day" });
   assert.equal(dayRes.status, 200, dayRes.text);
   assert.equal(dayRes.json.snapshot.town.day, 2);
@@ -127,6 +127,42 @@ async function run() {
     const ev = await action(jar, { action: "resolve_event", choiceId: ch });
     assert.equal(ev.status, 200, ev.text);
   }
+
+  // Test real-time dynamic live sales persistence
+  const beforeLiveCash = (await req("/api/game/state", {}, jar)).json.town.cash;
+  const liveRes = await action(jar, { action: "collect_live_sales", amount: 185 });
+  assert.equal(liveRes.status, 200, liveRes.text);
+  assert.equal(liveRes.json.snapshot.town.cash, beforeLiveCash + 185);
+
+  // Test moving a road tile to an empty unlocked cell (44 is road, 22 is unlocked empty)
+  const moveRoad = await action(jar, { action: "move", fromIndex: 44, toIndex: 22 });
+  assert.equal(moveRoad.status, 200, moveRoad.text);
+  assert.equal(moveRoad.json.snapshot.town.analysis.cells[22].kind, "road");
+  assert.equal(moveRoad.json.snapshot.town.analysis.cells[44].kind, null);
+  // Move road back so connectivity remains intact
+  const moveRoadBack = await action(jar, { action: "move", fromIndex: 22, toIndex: 44 });
+  assert.equal(moveRoadBack.status, 200, moveRoadBack.text);
+
+  // Test swapping two buildings (cafe at 33 with staff=2 & budget pricing <-> bookstore at 23)
+  const swapBld = await action(jar, { action: "move", fromIndex: 33, toIndex: 23 });
+  assert.equal(swapBld.status, 200, swapBld.text);
+  assert.equal(swapBld.json.snapshot.town.analysis.cells[23].kind, "cafe");
+  assert.equal(swapBld.json.snapshot.town.analysis.cells[23].staff, 2);
+  assert.equal(swapBld.json.snapshot.town.analysis.cells[23].pricing, "budget");
+  assert.equal(swapBld.json.snapshot.town.analysis.cells[33].kind, "bookstore");
+  // Swap them back
+  const swapBack = await action(jar, { action: "move", fromIndex: 23, toIndex: 33 });
+  assert.equal(swapBack.status, 200, swapBack.text);
+
+  // Test demolishing a road -> automatic 80% coin refund (60 * 0.8 = 48)
+  const buildExtraRoad = await action(jar, { action: "build", cellIndex: 22, kind: "road" });
+  assert.equal(buildExtraRoad.status, 200, buildExtraRoad.text);
+  const cashBeforeDemo = buildExtraRoad.json.snapshot.town.cash;
+  const demoRoad = await action(jar, { action: "demolish", cellIndex: 22 });
+  assert.equal(demoRoad.status, 200, demoRoad.text);
+  assert.equal(demoRoad.json.result.refund, 48);
+  assert.equal(demoRoad.json.snapshot.town.cash, cashBeforeDemo + 48);
+  assert.equal(demoRoad.json.snapshot.town.analysis.cells[22].kind, null);
 
   console.log("7. Testing strict per-account isolation & TapTap auth endpoint validation...");
   const jarB = {};

@@ -1,5 +1,6 @@
 import {
   CREDIT_SERVICES,
+  getDemolishRefund,
   GRID_SIZE,
   isCellUnlocked,
   LAND_TIERS,
@@ -597,13 +598,62 @@ export function applyLocalAction(
     const idx = Number(payload.cellIndex);
     const cell = next.grid[idx];
     if (!cell?.kind || cell.kind === "station") {
-      return { next: prev, newlyCompleted: [], error: "不可拆除" };
+      return { next: prev, newlyCompleted: [], error: "巴士站不可拆除" };
     }
     const def = TILES[cell.kind];
-    const refund = Math.round(def.buildCost * cell.level * 0.6);
+    const refund = getDemolishRefund(cell.kind, cell.level);
     next.cash += refund;
     next.grid[idx] = { cellIndex: idx, kind: null, level: 0, staff: 0, pricing: "standard" };
-    pushLog(`拆除 ${def.name}（退回 ¥${refund}）`, refund);
+    pushLog(`拆除 ${def.name}，自动换成金币 +¥${refund}`, refund);
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "move") {
+    const fromIndex = Number(payload.fromIndex);
+    const toIndex = Number(payload.toIndex);
+    if (
+      !Number.isInteger(fromIndex) ||
+      !Number.isInteger(toIndex) ||
+      fromIndex < 0 ||
+      fromIndex >= GRID_SIZE * GRID_SIZE ||
+      toIndex < 0 ||
+      toIndex >= GRID_SIZE * GRID_SIZE
+    ) {
+      return { next: prev, newlyCompleted: [], error: "无效地块" };
+    }
+    if (
+      !isCellUnlocked(fromIndex, next.landTier) ||
+      !isCellUnlocked(toIndex, next.landTier)
+    ) {
+      return { next: prev, newlyCompleted: [], error: "目标区域尚未扩建开放" };
+    }
+    if (fromIndex === toIndex) {
+      return { next: prev, newlyCompleted: [] };
+    }
+    const src = next.grid[fromIndex];
+    const dst = next.grid[toIndex];
+    if (!src?.kind) {
+      return { next: prev, newlyCompleted: [], error: "起始位置为空" };
+    }
+    const swapped = Boolean(dst?.kind);
+    next.grid[toIndex] = { ...src, cellIndex: toIndex };
+    next.grid[fromIndex] = swapped
+      ? { ...dst, cellIndex: fromIndex }
+      : { cellIndex: fromIndex, kind: null, level: 0, staff: 0, pricing: "standard" };
+    pushLog(
+      swapped
+        ? `互换 ${TILES[src.kind].shortName} 与 ${TILES[dst.kind!].shortName} 位置`
+        : `搬迁 ${TILES[src.kind].shortName} 到新位置`,
+      0
+    );
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "live_sale") {
+    const amount = Math.min(5000, Math.max(0, Math.round(Number(payload.amount || 0))));
+    if (amount > 0) {
+      next.cash += amount;
+    }
     return { next, newlyCompleted: [] };
   }
 

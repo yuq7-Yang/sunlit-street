@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import {
   buildOrUpgradeCell,
+  collectLiveSales,
   demolishCell,
   expandLand,
   getFullGameSnapshot,
   hireStaff,
   launchFireworksFestival,
+  moveOrSwapCell,
   requestEmergencyLoan,
   resolveTownEvent,
   setCellPricing,
@@ -40,6 +42,16 @@ export async function POST(req: Request) {
         break;
       case "demolish":
         result = demolishCell(user.id, Number(body.cellIndex));
+        break;
+      case "move":
+        result = moveOrSwapCell(
+          user.id,
+          Number(body.fromIndex),
+          Number(body.toIndex)
+        );
+        break;
+      case "collect_live_sales":
+        result = collectLiveSales(user.id, Number(body.amount));
         break;
       case "hire_staff":
         result = hireStaff(user.id, Number(body.cellIndex));

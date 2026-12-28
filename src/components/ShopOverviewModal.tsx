@@ -24,6 +24,7 @@ import { sfx } from "@/lib/sfx";
 export function ShopOverviewModal({
   town,
   festivalTokens,
+  liveShopEarned = {},
   busy = false,
   onAction,
   onFocusCell,
@@ -31,6 +32,7 @@ export function ShopOverviewModal({
 }: {
   town: TownDTO;
   festivalTokens: number;
+  liveShopEarned?: Record<number, number>;
   busy?: boolean;
   onAction: (payload: Record<string, unknown>) => void;
   onFocusCell: (cellIndex: number) => void;
@@ -210,9 +212,22 @@ export function ShopOverviewModal({
 
                   {/* Middle: Money Breakdown */}
                   <div className="flex items-center gap-3 rounded-xl border border-[#E5D7BF] bg-[#FFFBF2] px-3 py-1.5 font-mono">
+                    {liveShopEarned[cell.cellIndex] > 0 && (
+                      <>
+                        <div>
+                          <div className="text-[10px] font-sans text-[#15803D]">
+                            实时已收
+                          </div>
+                          <div className="font-black text-[#15803D]">
+                            +¥{liveShopEarned[cell.cellIndex]}
+                          </div>
+                        </div>
+                        <div className="h-6 w-px bg-[#E5D7BF]" />
+                      </>
+                    )}
                     <div>
                       <div className="text-[10px] font-sans text-[#7D6D5E]">
-                        营收
+                        预计营收
                       </div>
                       <div className="font-bold text-[#2A7B4F]">
                         +¥{cell.projectedRevenue}

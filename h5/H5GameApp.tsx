@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  ArrowLeftRight,
   Award,
   Building2,
   Check,
@@ -39,6 +40,7 @@ import {
   BUILDABLE_KINDS,
   CREDIT_SERVICES,
   getBuildingStageName,
+  getDemolishRefund,
   LAND_TIERS,
   LEVEL_VISUAL_PREVIEW,
   MILESTONES,
@@ -115,6 +117,11 @@ export function H5GameApp() {
 
   const [selectedCell, setSelectedCell] = useState<number | null>(null);
   const [armedKind, setArmedKind] = useState<TileKind | null>(null);
+  const [movingFromCell, setMovingFromCell] = useState<number | null>(null);
+  const [liveShopEarned, setLiveShopEarned] = useState<Record<number, number>>(
+    {}
+  );
+  const liveDirtyRef = useRef(false);
   const [hoveredDock, setHoveredDock] = useState<TileKind | null>(null);
   const [drawer, setDrawer] = useState<OverlayDrawer>(null);
   const [zoom, setZoom] = useState<number>(() =>
@@ -166,7 +173,8 @@ export function H5GameApp() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (armedKind) setArmedKind(null);
+        if (movingFromCell !== null) setMovingFromCell(null);
+        else if (armedKind) setArmedKind(null);
         else if (drawer) setDrawer(null);
         else if (dayReceipt) setDayReceipt(null);
         else if (selectedCell !== null) setSelectedCell(null);
@@ -174,7 +182,26 @@ export function H5GameApp() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [armedKind, drawer, dayReceipt, selectedCell]);
+  }, [movingFromCell, armedKind, drawer, dayReceipt, selectedCell]);
+
+  // Periodically flush live visitor sales to localStorage / TapTap cloud
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (!liveDirtyRef.current) return;
+      liveDirtyRef.current = false;
+      taptapBridge.saveLocal(saveRef.current, taptapBridge.getActiveAccount().accountId);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  function handleShopSale(cellIndex: number, amount: number) {
+    setLiveShopEarned((prev) => ({
+      ...prev,
+      [cellIndex]: (prev[cellIndex] || 0) + amount,
+    }));
+    liveDirtyRef.current = true;
+    setSave((prev) => applyLocalAction(prev, { action: "live_sale", amount }).next);
+  }
 
   const town = useMemo(() => buildTownDTO(save), [save]);
   const tapCaps = useMemo(() => detectTapCapabilities(), []);
@@ -246,6 +273,7 @@ export function H5GameApp() {
 
     if (isSettle && outcome.report) {
       sfx.coin();
+      setLiveShopEarned({});
       setDayReceipt(outcome.report);
       const fxs = outcome.report.shopEarnings.map((se) => ({
         cellIndex: se.cellIndex,
@@ -270,6 +298,17 @@ export function H5GameApp() {
           type: "ok",
           text: `达成「${m.title}」+¥${m.rewardCash}、+${m.rewardTokens} 庆典券`,
         });
+      } else if (payload.action === "demolish") {
+        sfx.coin();
+        const lastLog = outcome.next.logs[0];
+        setToast({
+          type: "ok",
+          text: lastLog
+            ? `${lastLog.summary}，自动换成金币 +¥${lastLog.delta_cash}`
+            : "已拆除并自动换成金币",
+        });
+      } else if (payload.action === "move") {
+        setToast({ type: "ok", text: "已更新建筑/步行街位置" });
       } else if (payload.action === "expand_land") {
         sfx.cycle();
         setToast({ type: "ok", text: "外围草地已开放，可以继续向外扩建了" });
@@ -277,6 +316,36 @@ export function H5GameApp() {
         setToast({ type: "ok", text: "烟花祭已开启，今日全街客流翻倍" });
       }
     }
+  }
+
+  function handleMoveCell(fromIndex: number, toIndex: number) {
+    if (fromIndex === toIndex) {
+      setMovingFromCell(null);
+      return;
+    }
+    const dstOccupied = Boolean(saveRef.current.grid[toIndex]?.kind);
+    sfx.build();
+    setMovingFromCell(null);
+    setLiveShopEarned((prev) => {
+      const next = { ...prev };
+      const a = next[fromIndex] || 0;
+      const b = next[toIndex] || 0;
+      if (b > 0) next[fromIndex] = b;
+      else delete next[fromIndex];
+      if (a > 0) next[toIndex] = a;
+      else delete next[toIndex];
+      return next;
+    });
+    runAction(
+      { action: "move", fromIndex, toIndex },
+      {
+        cellIndex: toIndex,
+        text: dstOccupied ? "已互换位置" : "已搬迁至此",
+        color: "#38BDF8",
+        burst: true,
+      }
+    );
+    setSelectedCell(toIndex);
   }
 
   function handlePlaceArmed(cellIndex: number) {
@@ -319,6 +388,8 @@ export function H5GameApp() {
     setSave(isolated);
     setSelectedCell(null);
     setArmedKind(null);
+    setMovingFromCell(null);
+    setLiveShopEarned({});
     setDayReceipt(null);
     setToast({ type: "ok", text: message });
     if (profile.provider === "taptap") {
@@ -400,6 +471,8 @@ export function H5GameApp() {
     setSave(fresh);
     setSelectedCell(null);
     setArmedKind(null);
+    setMovingFromCell(null);
+    setLiveShopEarned({});
     setDayReceipt(null);
     setDrawer(null);
     taptapBridge.saveLocal(fresh, account.accountId);
@@ -418,6 +491,15 @@ export function H5GameApp() {
 
   const inspectedCell = selectedCell !== null ? town.analysis.cells[selectedCell] : null;
   const inspectedDef = inspectedCell?.kind ? TILES[inspectedCell.kind] : null;
+  const movingSourceCell =
+    movingFromCell !== null ? town.grid[movingFromCell] : null;
+  const movingSourceDef = movingSourceCell?.kind
+    ? TILES[movingSourceCell.kind]
+    : null;
+  const demolishRefund =
+    inspectedCell?.kind
+      ? getDemolishRefund(inspectedCell.kind, inspectedCell.level)
+      : 0;
   const upgradeCost =
     inspectedDef && inspectedCell && inspectedCell.level < inspectedDef.maxLevel
       ? Math.round(inspectedDef.buildCost * Math.pow(1.45, inspectedCell.level))
@@ -445,9 +527,11 @@ export function H5GameApp() {
         theme={save.activeTheme}
         selectedCell={selectedCell}
         armedKind={armedKind}
+        movingFromCell={movingFromCell}
         zoom={zoom}
         simSpeed={simSpeed}
         fxBatch={fxBatch}
+        liveShopEarned={liveShopEarned}
         onSelectCell={(idx) => {
           sfx.click();
           setSelectedCell(idx);
@@ -462,6 +546,12 @@ export function H5GameApp() {
           sfx.click();
           setArmedKind(null);
         }}
+        onMoveCell={handleMoveCell}
+        onCancelMove={() => {
+          sfx.click();
+          setMovingFromCell(null);
+        }}
+        onShopSale={handleShopSale}
         onRequestExpand={() => {
           sfx.click();
           if (nextLandTier) setDrawer("expand");
@@ -733,6 +823,19 @@ export function H5GameApp() {
             )}
 
             <div className="flex flex-col items-end gap-1">
+              {movingFromCell !== null && movingSourceDef && (
+                <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-sky-500 bg-sky-50/95 px-3 py-1 text-xs font-bold text-sky-900 shadow-sm">
+                  <ArrowLeftRight className="h-3.5 w-3.5 text-sky-600" />
+                  <span>点已开放地块移动或互换「{movingSourceDef.shortName}」</span>
+                  <button
+                    onClick={() => setMovingFromCell(null)}
+                    className="rounded-lg bg-sky-600 px-2 py-0.5 text-[11px] text-white"
+                  >
+                    取消
+                  </button>
+                </div>
+              )}
+
               {armedKind && (
                 <div className="pointer-events-auto flex items-center gap-2 rounded-xl border border-[#3E7B52] bg-[#E8F6EA]/95 px-3 py-1 text-xs font-bold text-[#1E4F2F] shadow-sm">
                   <span>点草地摆放「{TILES[armedKind].shortName}」</span>
@@ -877,6 +980,62 @@ export function H5GameApp() {
         </div>
       )}
 
+      {/* ROAD QUICK ACTION CARD */}
+      {inspectedCell && inspectedDef && inspectedCell.kind === "road" && (
+        <div className="fixed right-3 top-1/2 z-20 w-72 -translate-y-1/2 space-y-3 rounded-2xl border border-[#8E7559]/70 bg-[#FFFBF2]/96 p-4 shadow-xl backdrop-blur-md">
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <TownThumbIcon kind="road" size={46} />
+              <div>
+                <div className="text-sm font-black text-[#3A2D22]">
+                  {inspectedDef.name}
+                </div>
+                <div className="mt-0.5 text-[11px] text-[#6E5E4F]">
+                  可自由换位，或拆除自动换回金币
+                </div>
+              </div>
+            </div>
+            <button onClick={() => setSelectedCell(null)}>
+              <X className="h-4 w-4 text-[#7A6A5B]" />
+            </button>
+          </div>
+          <div className="flex gap-2">
+            <button
+              onClick={() => {
+                sfx.click();
+                setArmedKind(null);
+                setMovingFromCell(inspectedCell.cellIndex);
+                setSelectedCell(null);
+              }}
+              className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400 bg-sky-50 py-2 text-xs font-black text-sky-900"
+            >
+              <ArrowLeftRight className="h-3.5 w-3.5" />
+              换位置
+            </button>
+            <button
+              onClick={() => {
+                sfx.coin();
+                const idx = inspectedCell.cellIndex;
+                runAction(
+                  { action: "demolish", cellIndex: idx },
+                  {
+                    cellIndex: idx,
+                    text: `+¥${demolishRefund}`,
+                    color: "#FDE047",
+                    burst: true,
+                  }
+                );
+                setSelectedCell(null);
+              }}
+              className="flex items-center justify-center gap-1 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              +¥{demolishRefund}
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* SHOP INSPECTOR */}
       {inspectedCell && inspectedDef && inspectedCell.kind !== "road" && (
         <div className="fixed right-3 top-1/2 z-20 w-72 -translate-y-1/2 space-y-3 rounded-2xl border border-[#8E7559]/70 bg-[#FFFBF2]/96 p-4 shadow-xl backdrop-blur-md">
@@ -929,9 +1088,15 @@ export function H5GameApp() {
             <>
               <div className="grid grid-cols-2 gap-2 rounded-xl border border-[#E5D7BF] bg-[#F7F0E2] p-2.5 text-xs">
                 <div>
-                  <div className="text-[10px] text-[#7D6D5E]">日营收预估</div>
+                  <div className="text-[10px] text-[#7D6D5E]">
+                    {liveShopEarned[inspectedCell.cellIndex] > 0
+                      ? "实时已收 / 预计"
+                      : "日营收预估"}
+                  </div>
                   <div className="font-mono font-black text-[#2A7B4F]">
-                    +¥{inspectedCell.projectedRevenue}
+                    {liveShopEarned[inspectedCell.cellIndex] > 0
+                      ? `+¥${liveShopEarned[inspectedCell.cellIndex]} / ¥${inspectedCell.projectedRevenue}`
+                      : `+¥${inspectedCell.projectedRevenue}`}
                   </div>
                 </div>
                 <div>
@@ -1013,19 +1178,20 @@ export function H5GameApp() {
             <p className="text-[11px] text-[#6E5E4F]">{inspectedDef.comboHint}</p>
           )}
 
-          {inspectedCell.kind !== "station" && (
-            <div className="space-y-2">
-              {upgradeCost !== null &&
-                LEVEL_VISUAL_PREVIEW[inspectedCell.level + 1] && (
-                  <div className="rounded-xl border border-[#EAD4A2] bg-[#FFF6DF] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#7C5012]">
-                    下一形态「
-                    {getBuildingStageName(
-                      inspectedDef.kind,
-                      inspectedCell.level + 1
-                    )}
-                    」：{LEVEL_VISUAL_PREVIEW[inspectedCell.level + 1]}
-                  </div>
-                )}
+          <div className="space-y-2">
+            {inspectedCell.kind !== "station" &&
+              upgradeCost !== null &&
+              LEVEL_VISUAL_PREVIEW[inspectedCell.level + 1] && (
+                <div className="rounded-xl border border-[#EAD4A2] bg-[#FFF6DF] px-2.5 py-1.5 text-[10.5px] font-semibold text-[#7C5012]">
+                  下一形态「
+                  {getBuildingStageName(
+                    inspectedDef.kind,
+                    inspectedCell.level + 1
+                  )}
+                  」：{LEVEL_VISUAL_PREVIEW[inspectedCell.level + 1]}
+                </div>
+              )}
+            {inspectedCell.kind !== "station" && (
               <div className="flex gap-2">
                 {upgradeCost !== null ? (
                   <button
@@ -1050,20 +1216,45 @@ export function H5GameApp() {
                     顶级旗舰形态 ★★★
                   </div>
                 )}
+              </div>
+            )}
+            <div className="flex gap-2">
+              <button
+                onClick={() => {
+                  sfx.click();
+                  setArmedKind(null);
+                  setMovingFromCell(inspectedCell.cellIndex);
+                  setSelectedCell(null);
+                }}
+                className="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-sky-400 bg-sky-50 py-2 text-xs font-black text-sky-900"
+              >
+                <ArrowLeftRight className="h-3.5 w-3.5" />
+                换位置
+              </button>
+              {inspectedCell.kind !== "station" && (
                 <button
                   onClick={() => {
-                    sfx.click();
+                    sfx.coin();
                     const idx = inspectedCell.cellIndex;
-                    runAction({ action: "demolish", cellIndex: idx });
+                    runAction(
+                      { action: "demolish", cellIndex: idx },
+                      {
+                        cellIndex: idx,
+                        text: `+¥${demolishRefund}`,
+                        color: "#FDE047",
+                        burst: true,
+                      }
+                    );
                     setSelectedCell(null);
                   }}
-                  className="rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-rose-700"
+                  className="flex items-center gap-1 rounded-xl border border-rose-300 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-3.5 w-3.5" />
+                  +¥{demolishRefund}
                 </button>
-              </div>
+              )}
             </div>
-          )}
+          </div>
         </div>
       )}
 
@@ -1108,6 +1299,7 @@ export function H5GameApp() {
                     onMouseLeave={() => setHoveredDock(null)}
                     onClick={() => {
                       sfx.click();
+                      setMovingFromCell(null);
                       setArmedKind(isArmed ? null : kind);
                     }}
                     className={`flex w-[70px] shrink-0 flex-col items-center rounded-xl border p-1 transition-all sm:w-[82px] ${
@@ -1450,6 +1642,7 @@ export function H5GameApp() {
         <ShopOverviewModal
           town={town}
           festivalTokens={save.festivalTokens}
+          liveShopEarned={liveShopEarned}
           onAction={(p) => runAction(p)}
           onFocusCell={(idx) => setSelectedCell(idx)}
           onClose={() => setDrawer(null)}
