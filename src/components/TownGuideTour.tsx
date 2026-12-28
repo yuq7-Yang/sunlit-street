@@ -95,7 +95,7 @@ export function TownGuideTour({
       : Sparkles;
 
   return (
-    <div className="pointer-events-auto fixed left-3 top-[92px] z-30 w-[300px] max-w-[calc(100vw-24px)] rounded-2xl border border-[#8E7559]/80 bg-[#FFFBF2]/96 p-3.5 shadow-[0_12px_28px_rgba(45,35,24,0.2)] backdrop-blur-md sm:w-[330px]">
+    <div className="pointer-events-auto fixed left-3 top-[104px] z-30 w-[296px] max-w-[calc(100vw-24px)] rounded-2xl border border-[#8E7559]/80 bg-[#FFFBF2]/96 p-3.5 shadow-[0_12px_28px_rgba(45,35,24,0.2)] backdrop-blur-md sm:left-[76px] sm:w-[320px]">
       <div className="flex items-center justify-between gap-2 border-b border-[#E5D7BF] pb-2">
         <div className="flex items-center gap-1.5">
           <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-[#FCECC8] text-[#9C6514]">
