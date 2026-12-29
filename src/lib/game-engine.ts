@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 import { getDb, withTransaction } from "./db";
 import {
+  createIslandStarterGrid,
   CREDIT_SERVICES,
   getDemolishRefund,
   GRID_SIZE,
+  ISLAND_ORDER,
+  ISLANDS,
   isCellUnlocked,
   LAND_TIERS,
   MILESTONES,
@@ -13,6 +16,8 @@ import {
   TOWN_THEMES,
   WEATHERS,
   type CellState,
+  type IslandId,
+  type IslandState,
   type PricingTier,
   type TileKind,
   type TownEvent,
@@ -92,8 +97,17 @@ export function computeTownAnalysis(params: {
   reputation: number;
   festivalActive: boolean;
   netWorth: number;
+  islandId?: IslandId;
 }): TownAnalysis {
-  const { grid, landTier, weather, reputation, festivalActive, netWorth } = params;
+  const {
+    grid,
+    landTier,
+    weather,
+    reputation,
+    festivalActive,
+    netWorth,
+    islandId = "sunlit_main",
+  } = params;
   const weatherDef = WEATHERS[weather] || WEATHERS.sunny;
   const reachableRoads = computeReachableRoadSet(grid, landTier);
 
@@ -172,6 +186,27 @@ export function computeTownAnalysis(params: {
         comboBonus += 0.25;
         comboTags.push("潮流商圈 +25%");
       }
+
+      // Island-specific signature specialty bonus
+      if (
+        islandId === "sunlit_main" &&
+        (cell.kind === "cafe" || cell.kind === "bookstore")
+      ) {
+        comboBonus += 0.15;
+        comboTags.push("晴空文艺 +15%");
+      } else if (
+        islandId === "sakura_onsen" &&
+        (cell.kind === "ramen" || cell.kind === "bakery" || cell.kind === "cafe")
+      ) {
+        comboBonus += 0.25;
+        comboTags.push("樱宴美食 +25%");
+      } else if (
+        islandId === "golden_harbor" &&
+        (cell.kind === "boutique" || cell.kind === "cinema")
+      ) {
+        comboBonus += 0.3;
+        comboTags.push("旗舰港湾 +30%");
+      }
     }
 
     let weatherMult = 1.0;
@@ -231,12 +266,14 @@ export function computeTownAnalysis(params: {
   });
 
   const repFactor = 0.7 + reputation / 115;
+  const islandVisitorMult = islandId === "golden_harbor" ? 1.25 : 1.0;
   const totalVisitors = Math.max(
     12,
     Math.round(
       rawVisitors *
         repFactor *
         weatherDef.visitorMult *
+        islandVisitorMult *
         (festivalActive ? 1.85 : 1.0)
     )
   );
@@ -382,11 +419,7 @@ export function computeTownAnalysis(params: {
   };
 }
 
-function calculateNetWorth(
-  grid: CellState[],
-  landTier: number,
-  cash: number
-): number {
+function calculateGridAssetValue(grid: CellState[], landTier: number): number {
   let assets = landTier * 4000;
   for (const c of grid) {
     if (!c.kind || c.level <= 0) continue;
@@ -396,7 +429,65 @@ function calculateNetWorth(
     }
     if (c.kind === "monument") assets += 4500;
   }
+  return assets;
+}
+
+function calculateNetWorth(
+  grid: CellState[],
+  landTier: number,
+  cash: number,
+  islands?: Partial<Record<IslandId, IslandState>>,
+  activeIsland: IslandId = "sunlit_main"
+): number {
+  if (!islands) {
+    return Math.round(cash + calculateGridAssetValue(grid, landTier));
+  }
+  let assets = 0;
+  for (const id of ISLAND_ORDER) {
+    if (id === activeIsland) {
+      assets += calculateGridAssetValue(grid, landTier);
+    } else if (islands[id]) {
+      assets += calculateGridAssetValue(islands[id]!.grid, islands[id]!.landTier) + 3000;
+    }
+  }
   return Math.round(cash + assets);
+}
+
+function parseTownIslands(town: ReturnType<typeof getTownRow>): {
+  activeIsland: IslandId;
+  islands: Partial<Record<IslandId, IslandState>>;
+} {
+  const activeIsland: IslandId =
+    town.active_island && ISLANDS[town.active_island as IslandId]
+      ? (town.active_island as IslandId)
+      : "sunlit_main";
+  const curGrid = JSON.parse(town.grid_json) as CellState[];
+  let islands: Partial<Record<IslandId, IslandState>> = {};
+  if (town.islands_json) {
+    try {
+      islands = JSON.parse(town.islands_json) as Partial<Record<IslandId, IslandState>>;
+    } catch {
+      islands = {};
+    }
+  }
+  if (!islands.sunlit_main) {
+    islands.sunlit_main = {
+      id: "sunlit_main",
+      name: town.name || ISLANDS.sunlit_main.name,
+      landTier: activeIsland === "sunlit_main" ? town.land_tier : 0,
+      grid:
+        activeIsland === "sunlit_main"
+          ? curGrid
+          : createIslandStarterGrid("sunlit_main"),
+    };
+  }
+  islands[activeIsland] = {
+    id: activeIsland,
+    name: islands[activeIsland]?.name || town.name || ISLANDS[activeIsland].name,
+    landTier: town.land_tier,
+    grid: curGrid,
+  };
+  return { activeIsland, islands };
 }
 
 function getTownRow(db: ReturnType<typeof getDb>, userId: string) {
@@ -420,6 +511,10 @@ function getTownRow(db: ReturnType<typeof getDb>, userId: string) {
         active_event_json: string | null;
         last_report_json: string | null;
         net_worth: number;
+        active_island?: string | null;
+        islands_json?: string | null;
+        motto?: string | null;
+        liked_towns_json?: string | null;
       }
     | undefined;
   if (!town) throw new Error("未找到商店街存档");
@@ -496,7 +591,8 @@ export function getFullGameSnapshot(userId: string) {
   if (!user) throw new Error("用户不存在");
 
   const town = getTownRow(db, userId);
-  const grid = JSON.parse(town.grid_json) as CellState[];
+  const { activeIsland, islands } = parseTownIslands(town);
+  const grid = islands[activeIsland]!.grid;
   const analysis = computeTownAnalysis({
     grid,
     landTier: town.land_tier,
@@ -504,7 +600,46 @@ export function getFullGameSnapshot(userId: string) {
     reputation: town.reputation,
     festivalActive: Boolean(town.festival_active),
     netWorth: town.net_worth,
+    islandId: activeIsland,
   });
+
+  const islandSummaries = ISLAND_ORDER.map((id) => {
+    const st = islands[id];
+    if (!st) {
+      return {
+        id,
+        name: ISLANDS[id].name,
+        unlocked: false,
+        landTier: 0,
+        shopCount: 0,
+        projectedProfit: 0,
+      };
+    }
+    const islAnalysis =
+      id === activeIsland
+        ? analysis
+        : computeTownAnalysis({
+            grid: st.grid,
+            landTier: st.landTier,
+            weather: town.weather,
+            reputation: town.reputation,
+            festivalActive: Boolean(town.festival_active),
+            netWorth: town.net_worth,
+            islandId: id,
+          });
+    return {
+      id,
+      name: st.name || ISLANDS[id].name,
+      unlocked: true,
+      landTier: st.landTier,
+      shopCount: islAnalysis.connectedShops,
+      projectedProfit: islAnalysis.totalExpectedProfit,
+    };
+  });
+
+  const likedTownsToday = town.liked_towns_json
+    ? (JSON.parse(town.liked_towns_json) as string[])
+    : [];
 
   const packages = db
     .prepare(
@@ -551,7 +686,11 @@ export function getFullGameSnapshot(userId: string) {
     },
     town: {
       id: town.id,
-      name: town.name,
+      name: islands[activeIsland]?.name || town.name,
+      motto: town.motto || "海风晴空，好店常开！",
+      activeIsland,
+      islands: islandSummaries,
+      likedTownsToday,
       day: town.day,
       cash: Math.round(town.cash),
       reputation: town.reputation,
@@ -639,6 +778,7 @@ export function buildOrUpgradeCell(params: {
       throw new Error("该地块已有建筑，请先拆除");
     }
 
+    const { activeIsland, islands } = parseTownIslands(town);
     const analysis = computeTownAnalysis({
       grid,
       landTier: town.land_tier,
@@ -646,6 +786,7 @@ export function buildOrUpgradeCell(params: {
       reputation: town.reputation,
       festivalActive: Boolean(town.festival_active),
       netWorth: town.net_worth,
+      islandId: activeIsland,
     });
 
     const ms = evaluateMilestones(db, town.id, {
@@ -660,14 +801,16 @@ export function buildOrUpgradeCell(params: {
     const newCash = town.cash - cost + ms.totalReward;
     const newRep = Math.min(100, town.reputation + (params.kind === "park" ? 2 : 0));
     const now = new Date().toISOString();
+    islands[activeIsland] = { ...islands[activeIsland]!, grid, landTier: town.land_tier };
 
     db.prepare(
-      "UPDATE towns SET grid_json = ?, cash = ?, reputation = ?, net_worth = ?, updated_at = ? WHERE id = ?"
+      "UPDATE towns SET grid_json = ?, islands_json = ?, cash = ?, reputation = ?, net_worth = ?, updated_at = ? WHERE id = ?"
     ).run(
       JSON.stringify(grid),
+      JSON.stringify(islands),
       newCash,
       newRep,
-      calculateNetWorth(grid, town.land_tier, newCash),
+      calculateNetWorth(grid, town.land_tier, newCash, islands, activeIsland),
       now,
       town.id
     );
@@ -919,6 +1062,7 @@ export function expandLand(userId: string, useCredits = false) {
       }
     }
 
+    const { activeIsland, islands } = parseTownIslands(town);
     const analysis = computeTownAnalysis({
       grid,
       landTier: nextTier,
@@ -926,6 +1070,7 @@ export function expandLand(userId: string, useCredits = false) {
       reputation: town.reputation,
       festivalActive: Boolean(town.festival_active),
       netWorth: town.net_worth,
+      islandId: activeIsland,
     });
     const ms = evaluateMilestones(db, town.id, {
       day: town.day,
@@ -938,12 +1083,14 @@ export function expandLand(userId: string, useCredits = false) {
 
     const newCash = town.cash - cashCost + ms.totalReward;
     const now = new Date().toISOString();
+    islands[activeIsland] = { ...islands[activeIsland]!, grid, landTier: nextTier };
     db.prepare(
-      "UPDATE towns SET land_tier = ?, cash = ?, net_worth = ?, updated_at = ? WHERE id = ?"
+      "UPDATE towns SET land_tier = ?, islands_json = ?, cash = ?, net_worth = ?, updated_at = ? WHERE id = ?"
     ).run(
       nextTier,
+      JSON.stringify(islands),
       newCash,
-      calculateNetWorth(grid, nextTier, newCash),
+      calculateNetWorth(grid, nextTier, newCash, islands, activeIsland),
       now,
       town.id
     );
@@ -1110,6 +1257,7 @@ export function settleBusinessDay(userId: string) {
       throw new Error("请先处理街区事件，再结算今日营业");
     }
 
+    const { activeIsland, islands } = parseTownIslands(town);
     const grid = JSON.parse(town.grid_json) as CellState[];
     const analysis = computeTownAnalysis({
       grid,
@@ -1118,9 +1266,11 @@ export function settleBusinessDay(userId: string) {
       reputation: town.reputation,
       festivalActive: Boolean(town.festival_active),
       netWorth: town.net_worth,
+      islandId: activeIsland,
     });
 
     let totalRevenue = 0;
+    let totalCost = analysis.totalDailyCost;
     let repDelta = 0;
     const shopEarnings: {
       cellIndex: number;
@@ -1151,8 +1301,27 @@ export function settleBusinessDay(userId: string) {
       else if (c.mood === "偏贵" || c.crowded) repDelta -= 1;
     }
 
+    // Other unlocked islands passively earn revenue & pay rent every day!
+    let otherIslandsVisitors = 0;
+    for (const id of ISLAND_ORDER) {
+      if (id === activeIsland || !islands[id]) continue;
+      const other = islands[id]!;
+      const oa = computeTownAnalysis({
+        grid: other.grid,
+        landTier: other.landTier,
+        weather: town.weather,
+        reputation: town.reputation,
+        festivalActive: Boolean(town.festival_active),
+        netWorth: town.net_worth,
+        islandId: id,
+      });
+      totalRevenue += oa.totalExpectedRevenue;
+      totalCost += oa.totalDailyCost;
+      otherIslandsVisitors += oa.totalVisitors;
+    }
+
     repDelta = Math.max(-4, Math.min(5, repDelta));
-    const netProfit = totalRevenue - analysis.totalDailyCost;
+    const netProfit = totalRevenue - totalCost;
     const nextDay = town.day + 1;
     const nextWeather = rollNextWeather(nextDay);
     const nextRep = Math.max(10, Math.min(100, town.reputation + repDelta));
@@ -1169,12 +1338,13 @@ export function settleBusinessDay(userId: string) {
 
     const newCash = town.cash + netProfit + ms.totalReward;
     const now = new Date().toISOString();
+    const allVisitors = analysis.totalVisitors + otherIslandsVisitors;
     const report = {
       day: town.day,
       weatherName: WEATHERS[town.weather].name,
-      totalVisitors: analysis.totalVisitors,
+      totalVisitors: allVisitors,
       totalRevenue,
-      totalCost: analysis.totalDailyCost,
+      totalCost,
       netProfit,
       repDelta,
       shopEarnings,
@@ -1184,7 +1354,8 @@ export function settleBusinessDay(userId: string) {
     db.prepare(
       `UPDATE towns
        SET day = ?, cash = ?, reputation = ?, weather = ?, festival_active = 0,
-           active_event_json = ?, last_report_json = ?, net_worth = ?, updated_at = ?
+           active_event_json = ?, last_report_json = ?, liked_towns_json = '[]',
+           net_worth = ?, updated_at = ?
        WHERE id = ?`
     ).run(
       nextDay,
@@ -1193,7 +1364,7 @@ export function settleBusinessDay(userId: string) {
       nextWeather,
       nextEvent ? JSON.stringify(nextEvent) : null,
       JSON.stringify(report),
-      calculateNetWorth(grid, town.land_tier, newCash),
+      calculateNetWorth(grid, town.land_tier, newCash, islands, activeIsland),
       now,
       town.id
     );
@@ -1204,7 +1375,7 @@ export function settleBusinessDay(userId: string) {
       `log_${crypto.randomBytes(6).toString("hex")}`,
       town.id,
       town.day,
-      `第 ${town.day} 天结算（${analysis.totalVisitors} 位游客）：营收 +¥${totalRevenue}，成本 -¥${analysis.totalDailyCost}，净赚 ${netProfit >= 0 ? `+¥${netProfit}` : `-¥${Math.abs(netProfit)}`}`,
+      `第 ${town.day} 天结算（群岛共 ${allVisitors} 位游客）：营收 +¥${totalRevenue}，成本 -¥${totalCost}，净赚 ${netProfit >= 0 ? `+¥${netProfit}` : `-¥${Math.abs(netProfit)}`}`,
       netProfit,
       now
     );
@@ -1323,5 +1494,263 @@ export function unlockOrEquipTownTheme(userId: string, themeId: TownThemeId) {
       .prepare("SELECT credits FROM users WHERE id = ?")
       .get(userId) as { credits: number };
     return { newBalance: newBalance ?? u.credits, activeTheme: themeId };
+  });
+}
+
+// ==========================================
+// Multi-Island Archipelago & Interactive Features
+// ==========================================
+
+export function unlockIsland(
+  userId: string,
+  islandId: IslandId,
+  useCredits = false
+) {
+  const spec = ISLANDS[islandId];
+  if (!spec) throw new Error("未知岛屿");
+
+  const dbCheck = getDb();
+  const townCheck = getTownRow(dbCheck, userId);
+  const { islands: checkIslands } = parseTownIslands(townCheck);
+  if (checkIslands[islandId]) {
+    throw new Error(`「${spec.name}」已经开发开放，直接登岛即可`);
+  }
+
+  if (useCredits && spec.unlockCredits > 0) {
+    spendUserCredits({
+      userId,
+      amount: spec.unlockCredits,
+      reasonCode: "unlock_island",
+      description: `使用庆典券开辟新岛「${spec.name}」`,
+    });
+  }
+
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const { activeIsland, islands } = parseTownIslands(town);
+
+    let cashCost = 0;
+    if (!useCredits) {
+      cashCost = spec.unlockCash;
+      if (town.cash < cashCost) {
+        throw new Error(`资金不足，开辟「${spec.name}」需要 ¥${cashCost}`);
+      }
+    }
+
+    const newGrid = createIslandStarterGrid(islandId);
+    islands[islandId] = {
+      id: islandId,
+      name: spec.name,
+      landTier: 0,
+      grid: newGrid,
+    };
+
+    const unlockedThemes = JSON.parse(town.unlocked_themes_json) as TownThemeId[];
+    if (!unlockedThemes.includes(spec.defaultTheme)) {
+      unlockedThemes.push(spec.defaultTheme);
+    }
+
+    const newCash = town.cash - cashCost;
+    const now = new Date().toISOString();
+    const nextNetWorth = calculateNetWorth(
+      newGrid,
+      0,
+      newCash,
+      islands,
+      islandId
+    );
+
+    db.prepare(
+      `UPDATE towns
+       SET active_island = ?, islands_json = ?, grid_json = ?, land_tier = 0,
+           cash = ?, unlocked_themes_json = ?, net_worth = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(
+      islandId,
+      JSON.stringify(islands),
+      JSON.stringify(newGrid),
+      newCash,
+      JSON.stringify(unlockedThemes),
+      nextNetWorth,
+      now,
+      town.id
+    );
+    db.prepare("UPDATE users SET active_theme = ? WHERE id = ?").run(
+      spec.defaultTheme,
+      userId
+    );
+    db.prepare(
+      "INSERT INTO action_logs (id, town_id, day, type, summary, delta_cash, created_at) VALUES (?, ?, ?, 'island', ?, ?, ?)"
+    ).run(
+      `log_${crypto.randomBytes(6).toString("hex")}`,
+      town.id,
+      town.day,
+      `开辟全新海岛「${spec.name}」并顺利启航登岛！`,
+      -cashCost,
+      now
+    );
+
+    return { unlockedIsland: islandId, prevIsland: activeIsland };
+  });
+}
+
+export function switchIsland(userId: string, islandId: IslandId) {
+  const spec = ISLANDS[islandId];
+  if (!spec) throw new Error("未知岛屿");
+
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const { islands } = parseTownIslands(town);
+    const target = islands[islandId];
+    if (!target) {
+      throw new Error(`「${spec.name}」尚未开发，请先解锁开岛`);
+    }
+    const now = new Date().toISOString();
+    db.prepare(
+      `UPDATE towns
+       SET active_island = ?, islands_json = ?, grid_json = ?, land_tier = ?,
+           net_worth = ?, updated_at = ?
+       WHERE id = ?`
+    ).run(
+      islandId,
+      JSON.stringify(islands),
+      JSON.stringify(target.grid),
+      target.landTier,
+      calculateNetWorth(target.grid, target.landTier, town.cash, islands, islandId),
+      now,
+      town.id
+    );
+    db.prepare("UPDATE users SET active_theme = ? WHERE id = ?").run(
+      spec.defaultTheme,
+      userId
+    );
+    return { activeIsland: islandId, name: target.name };
+  });
+}
+
+export function claimInteractReward(
+  userId: string,
+  params: {
+    kind: string;
+    cashDelta: number;
+    repDelta: number;
+    creditDelta: number;
+    label: string;
+  }
+) {
+  const safeCash = Math.min(1200, Math.max(0, Math.round(params.cashDelta)));
+  const safeRep = Math.min(3, Math.max(0, Math.round(params.repDelta)));
+  const safeCredits = Math.min(3, Math.max(0, Math.round(params.creditDelta)));
+
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const { activeIsland, islands } = parseTownIslands(town);
+    const grid = islands[activeIsland]!.grid;
+    const newCash = town.cash + safeCash;
+    const newRep = Math.min(100, town.reputation + safeRep);
+    const now = new Date().toISOString();
+
+    db.prepare(
+      "UPDATE towns SET cash = ?, reputation = ?, net_worth = ?, updated_at = ? WHERE id = ?"
+    ).run(
+      newCash,
+      newRep,
+      calculateNetWorth(grid, town.land_tier, newCash, islands, activeIsland),
+      now,
+      town.id
+    );
+    if (safeCredits > 0) {
+      db.prepare("UPDATE users SET credits = credits + ? WHERE id = ?").run(
+        safeCredits,
+        userId
+      );
+    }
+    if (safeCash >= 150 || safeCredits > 0) {
+      db.prepare(
+        "INSERT INTO action_logs (id, town_id, day, type, summary, delta_cash, created_at) VALUES (?, ?, ?, 'interact', ?, ?, ?)"
+      ).run(
+        `log_${crypto.randomBytes(6).toString("hex")}`,
+        town.id,
+        town.day,
+        params.label || `街区互动奖励（${params.kind}）`,
+        safeCash,
+        now
+      );
+    }
+    return {
+      cashDelta: safeCash,
+      repDelta: safeRep,
+      creditDelta: safeCredits,
+    };
+  });
+}
+
+export function updateTownProfile(userId: string, name: string, motto: string) {
+  const cleanName = name.trim().slice(0, 14);
+  const cleanMotto = motto.trim().slice(0, 24);
+  if (!cleanName) throw new Error("岛屿名称不能为空");
+
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const { activeIsland, islands } = parseTownIslands(town);
+    islands[activeIsland] = {
+      ...islands[activeIsland]!,
+      name: cleanName,
+    };
+    const now = new Date().toISOString();
+    db.prepare(
+      "UPDATE towns SET name = ?, motto = ?, islands_json = ?, updated_at = ? WHERE id = ?"
+    ).run(
+      activeIsland === "sunlit_main" ? cleanName : town.name,
+      cleanMotto || "海风晴空，好店常开！",
+      JSON.stringify(islands),
+      now,
+      town.id
+    );
+    return { name: cleanName, motto: cleanMotto || "海风晴空，好店常开！" };
+  });
+}
+
+export function likeRivalTown(userId: string, targetKey: string) {
+  const key = targetKey.trim();
+  if (!key) throw new Error("无效街区");
+
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const liked = town.liked_towns_json
+      ? (JSON.parse(town.liked_towns_json) as string[])
+      : [];
+    if (liked.includes(key)) {
+      throw new Error("今天已经给这家商店街送过花啦，明天再来吧！");
+    }
+    liked.push(key);
+    const { activeIsland, islands } = parseTownIslands(town);
+    const grid = islands[activeIsland]!.grid;
+    const rewardCash = 150;
+    const newCash = town.cash + rewardCash;
+    const newRep = Math.min(100, town.reputation + 1);
+    const now = new Date().toISOString();
+
+    db.prepare(
+      "UPDATE towns SET cash = ?, reputation = ?, liked_towns_json = ?, net_worth = ?, updated_at = ? WHERE id = ?"
+    ).run(
+      newCash,
+      newRep,
+      JSON.stringify(liked),
+      calculateNetWorth(grid, town.land_tier, newCash, islands, activeIsland),
+      now,
+      town.id
+    );
+    db.prepare(
+      "INSERT INTO action_logs (id, town_id, day, type, summary, delta_cash, created_at) VALUES (?, ?, ?, 'social', ?, ?, ?)"
+    ).run(
+      `log_${crypto.randomBytes(6).toString("hex")}`,
+      town.id,
+      town.day,
+      `拜访并点赞「${key}」，收获邻街互访礼 +¥${rewardCash}`,
+      rewardCash,
+      now
+    );
+    return { rewardCash, likedCount: liked.length };
   });
 }

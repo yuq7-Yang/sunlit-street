@@ -21,6 +21,140 @@ export type WeatherId =
 
 export type TownThemeId = "daylight" | "sunset" | "sakura";
 
+export type IslandId = "sunlit_main" | "sakura_onsen" | "golden_harbor";
+
+export interface IslandSpec {
+  id: IslandId;
+  name: string;
+  subtitle: string;
+  defaultTheme: TownThemeId;
+  unlockCash: number;
+  unlockCredits: number;
+  buffTitle: string;
+  buffDesc: string;
+  accentColor: string;
+  cliffLeft: string;
+  cliffRight: string;
+}
+
+export const ISLAND_ORDER: IslandId[] = [
+  "sunlit_main",
+  "sakura_onsen",
+  "golden_harbor",
+];
+
+export const ISLANDS: Record<IslandId, IslandSpec> = {
+  sunlit_main: {
+    id: "sunlit_main",
+    name: "晴空主岛",
+    subtitle: "碧海晴空 · 经典起航商圈",
+    defaultTheme: "daylight",
+    unlockCash: 0,
+    unlockCredits: 0,
+    buffTitle: "文艺晴风 +15%",
+    buffDesc: "咖啡馆与独立书店营收额外 +15%，最适合稳扎稳打起家。",
+    accentColor: "#0EA5E9",
+    cliffLeft: "#BD936B",
+    cliffRight: "#9E7652",
+  },
+  sakura_onsen: {
+    id: "sakura_onsen",
+    name: "樱花温泉岛",
+    subtitle: "粉樱飘雪 · 美食治愈度假岛",
+    defaultTheme: "sakura",
+    unlockCash: 12000,
+    unlockCredits: 20,
+    buffTitle: "樱宴美食 +25%",
+    buffDesc: "拉面屋、面包房与咖啡馆营收额外 +25%，岛上自带樱花飘瓣与游客高额小费。",
+    accentColor: "#EC4899",
+    cliffLeft: "#C8958B",
+    cliffRight: "#AA7870",
+  },
+  golden_harbor: {
+    id: "golden_harbor",
+    name: "黄金港湾岛",
+    subtitle: "橘子夕阳 · 旗舰都会不夜港",
+    defaultTheme: "sunset",
+    unlockCash: 26000,
+    unlockCredits: 35,
+    buffTitle: "旗舰港湾 +30%",
+    buffDesc: "潮流百货与电影院营收额外 +30%，全岛进街客流额外 +25%，冲榜最强主战场。",
+    accentColor: "#F59E0B",
+    cliffLeft: "#C68B59",
+    cliffRight: "#A36D40",
+  },
+};
+
+export interface IslandState {
+  id: IslandId;
+  name: string;
+  landTier: number;
+  grid: CellState[];
+}
+
+export function createIslandStarterGrid(islandId: IslandId): CellState[] {
+  const grid: CellState[] = [];
+  for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+    grid.push({
+      cellIndex: i,
+      kind: null,
+      level: 0,
+      staff: 0,
+      pricing: "standard",
+    });
+  }
+  const put = (
+    r: number,
+    c: number,
+    kind: CellState["kind"],
+    level = 1,
+    staff = 1
+  ) => {
+    const idx = r * GRID_SIZE + c;
+    grid[idx] = { cellIndex: idx, kind, level, staff, pricing: "standard" };
+  };
+
+  if (islandId === "sakura_onsen") {
+    put(2, 4, "station", 1, 0);
+    for (let r = 3; r <= 6; r++) put(r, 4, "road", 1, 0);
+    put(4, 3, "road", 1, 0);
+    put(4, 5, "road", 1, 0);
+    put(5, 3, "road", 1, 0);
+    put(5, 5, "road", 1, 0);
+    put(3, 3, "ramen", 1, 1);
+    put(3, 5, "bakery", 1, 1);
+    put(4, 2, "park", 1, 0);
+    put(4, 6, "park", 1, 0);
+    return grid;
+  }
+
+  if (islandId === "golden_harbor") {
+    put(2, 4, "station", 1, 0);
+    for (let r = 3; r <= 6; r++) put(r, 4, "road", 1, 0);
+    for (let c = 3; c <= 6; c++) put(5, c, "road", 1, 0);
+    put(3, 3, "boutique", 1, 1);
+    put(3, 5, "cafe", 1, 1);
+    put(4, 5, "park", 1, 0);
+    put(6, 5, "bookstore", 1, 1);
+    return grid;
+  }
+
+  // sunlit_main starter layout
+  put(2, 4, "station", 1, 0);
+  put(3, 4, "road", 1, 0);
+  put(4, 4, "road", 1, 0);
+  put(5, 4, "road", 1, 0);
+  put(6, 4, "road", 1, 0);
+  put(5, 3, "road", 1, 0);
+  put(5, 5, "road", 1, 0);
+  put(5, 6, "road", 1, 0);
+  put(3, 3, "cafe", 1, 1);
+  put(3, 5, "bakery", 1, 1);
+  put(4, 5, "park", 1, 0);
+  put(4, 3, "ramen", 1, 1);
+  return grid;
+}
+
 export const GRID_SIZE = 10; // 10x10 full island (100 tiles)
 
 export interface TileDef {
@@ -372,6 +506,7 @@ export const TOWN_RANKS = [
   { level: 2, title: "人气商街", minNetWorth: 14000, bonusVisitors: 12 },
   { level: 3, title: "繁华商圈", minNetWorth: 30000, bonusVisitors: 26 },
   { level: 4, title: "都会名街", minNetWorth: 60000, bonusVisitors: 45 },
+  { level: 5, title: "群岛商王", minNetWorth: 140000, bonusVisitors: 75 },
 ];
 
 export interface TownMilestone {

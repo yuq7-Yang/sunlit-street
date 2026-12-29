@@ -158,6 +158,22 @@ function initSchema(db: DatabaseSync) {
     );
   `);
 
+  // Safe idempotent schema migrations for multi-island & social interaction columns
+  const townCols = db.prepare("PRAGMA table_info(towns)").all() as { name: string }[];
+  const colNames = new Set(townCols.map((c) => c.name));
+  if (!colNames.has("active_island")) {
+    db.exec("ALTER TABLE towns ADD COLUMN active_island TEXT NOT NULL DEFAULT 'sunlit_main'");
+  }
+  if (!colNames.has("islands_json")) {
+    db.exec("ALTER TABLE towns ADD COLUMN islands_json TEXT");
+  }
+  if (!colNames.has("motto")) {
+    db.exec("ALTER TABLE towns ADD COLUMN motto TEXT NOT NULL DEFAULT '海风晴空，好店常开！'");
+  }
+  if (!colNames.has("liked_towns_json")) {
+    db.exec("ALTER TABLE towns ADD COLUMN liked_towns_json TEXT NOT NULL DEFAULT '[]'");
+  }
+
   seedInitialData(db);
 }
 

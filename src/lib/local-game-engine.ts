@@ -1,7 +1,10 @@
 import {
+  createIslandStarterGrid,
   CREDIT_SERVICES,
   getDemolishRefund,
   GRID_SIZE,
+  ISLAND_ORDER,
+  ISLANDS,
   isCellUnlocked,
   LAND_TIERS,
   MILESTONES,
@@ -11,6 +14,8 @@ import {
   TOWN_THEMES,
   WEATHERS,
   type CellState,
+  type IslandId,
+  type IslandState,
   type PricingTier,
   type TileKind,
   type TownEvent,
@@ -34,6 +39,10 @@ export interface LocalLogEntry {
 
 export interface LocalSaveState {
   townName: string;
+  motto?: string;
+  activeIsland?: IslandId;
+  islands?: Partial<Record<IslandId, IslandState>>;
+  likedTownsToday?: string[];
   ownerName: string;
   day: number;
   cash: number;
@@ -132,8 +141,20 @@ export function createStarterGrid(): CellState[] {
 
 export function createInitialLocalSave(): LocalSaveState {
   const townName = TOWN_NAMES[Math.floor(Math.random() * TOWN_NAMES.length)];
+  const starterGrid = createStarterGrid();
   return {
     townName,
+    motto: "海风晴空，好店常开！",
+    activeIsland: "sunlit_main",
+    islands: {
+      sunlit_main: {
+        id: "sunlit_main",
+        name: townName,
+        landTier: 0,
+        grid: starterGrid,
+      },
+    },
+    likedTownsToday: [],
     ownerName: "晴空掌柜",
     day: 1,
     cash: 4200,
@@ -145,7 +166,7 @@ export function createInitialLocalSave(): LocalSaveState {
     festivalTokens: 30,
     activeTheme: "daylight",
     unlockedThemes: ["daylight"],
-    grid: createStarterGrid(),
+    grid: starterGrid,
     completedMilestones: [],
     activeEvent: null,
     lastReport: null,
@@ -153,6 +174,37 @@ export function createInitialLocalSave(): LocalSaveState {
     playSeconds: 0,
     updatedAt: Date.now(),
   };
+}
+
+function getNormalizedIslands(state: LocalSaveState): {
+  activeIsland: IslandId;
+  islands: Partial<Record<IslandId, IslandState>>;
+} {
+  const activeIsland: IslandId =
+    state.activeIsland && ISLANDS[state.activeIsland]
+      ? state.activeIsland
+      : "sunlit_main";
+  const islands: Partial<Record<IslandId, IslandState>> = {
+    ...(state.islands || {}),
+  };
+  if (!islands.sunlit_main) {
+    islands.sunlit_main = {
+      id: "sunlit_main",
+      name: state.townName || ISLANDS.sunlit_main.name,
+      landTier: activeIsland === "sunlit_main" ? state.landTier : 0,
+      grid:
+        activeIsland === "sunlit_main"
+          ? state.grid
+          : createIslandStarterGrid("sunlit_main"),
+    };
+  }
+  islands[activeIsland] = {
+    id: activeIsland,
+    name: islands[activeIsland]?.name || state.townName || ISLANDS[activeIsland].name,
+    landTier: state.landTier,
+    grid: state.grid,
+  };
+  return { activeIsland, islands };
 }
 
 function getOrthogonalNeighbors(idx: number): number[] {
@@ -186,20 +238,41 @@ function computeReachableRoadSet(grid: CellState[], landTier: number): Set<numbe
   return reachable;
 }
 
-export function computeNetWorth(state: LocalSaveState): number {
-  let assetValue = state.landTier * 4000;
-  for (const cell of state.grid) {
+function computeGridAssetValue(grid: CellState[], landTier: number): number {
+  let assetValue = landTier * 4000;
+  for (const cell of grid) {
     if (!cell.kind || cell.level <= 0) continue;
     const def = TILES[cell.kind];
     assetValue += def.buildCost * cell.level;
     if (cell.kind === "monument") assetValue += 4500;
   }
+  return assetValue;
+}
+
+export function computeNetWorth(state: LocalSaveState): number {
+  const { activeIsland, islands } = getNormalizedIslands(state);
+  let assetValue = 0;
+  for (const id of ISLAND_ORDER) {
+    if (id === activeIsland) {
+      assetValue += computeGridAssetValue(state.grid, state.landTier);
+    } else if (islands[id]) {
+      assetValue +=
+        computeGridAssetValue(islands[id]!.grid, islands[id]!.landTier) + 3000;
+    }
+  }
   return Math.round(state.cash + assetValue);
 }
 
-export function analyzeLocalTown(state: LocalSaveState): TownAnalysisDTO {
+export function analyzeLocalTown(
+  state: LocalSaveState,
+  overrideIsland?: { id: IslandId; grid: CellState[]; landTier: number }
+): TownAnalysisDTO {
+  const islandId: IslandId =
+    overrideIsland?.id || state.activeIsland || "sunlit_main";
+  const grid = overrideIsland?.grid || state.grid;
+  const landTier = overrideIsland?.landTier ?? state.landTier;
   const weatherDef = WEATHERS[state.weather] || WEATHERS.sunny;
-  const reachableRoads = computeReachableRoadSet(state.grid, state.landTier);
+  const reachableRoads = computeReachableRoadSet(grid, landTier);
   const netWorth = computeNetWorth(state);
 
   let townRank = TOWN_RANKS[0];
@@ -210,8 +283,8 @@ export function analyzeLocalTown(state: LocalSaveState): TownAnalysisDTO {
   let rawVisitors = 10 + townRank.bonusVisitors;
   let connectedShops = 0;
 
-  const pre = state.grid.map((cell) => {
-    const unlocked = isCellUnlocked(cell.cellIndex, state.landTier);
+  const pre = grid.map((cell) => {
+    const unlocked = isCellUnlocked(cell.cellIndex, landTier);
     if (!unlocked || !cell.kind || cell.level <= 0) {
       return {
         cell,
@@ -235,8 +308,8 @@ export function analyzeLocalTown(state: LocalSaveState): TownAnalysisDTO {
     }
 
     const nbKinds = neighbors
-      .filter((n) => isCellUnlocked(n, state.landTier) && state.grid[n]?.kind)
-      .map((n) => state.grid[n].kind as TileKind);
+      .filter((n) => isCellUnlocked(n, landTier) && grid[n]?.kind)
+      .map((n) => grid[n].kind as TileKind);
 
     let comboBonus = 0;
     const comboTags: string[] = [];
@@ -270,6 +343,26 @@ export function analyzeLocalTown(state: LocalSaveState): TownAnalysisDTO {
       ) {
         comboBonus += 0.25;
         comboTags.push("潮流商圈 +25%");
+      }
+
+      if (
+        islandId === "sunlit_main" &&
+        (cell.kind === "cafe" || cell.kind === "bookstore")
+      ) {
+        comboBonus += 0.15;
+        comboTags.push("晴空文艺 +15%");
+      } else if (
+        islandId === "sakura_onsen" &&
+        (cell.kind === "ramen" || cell.kind === "bakery" || cell.kind === "cafe")
+      ) {
+        comboBonus += 0.25;
+        comboTags.push("樱宴美食 +25%");
+      } else if (
+        islandId === "golden_harbor" &&
+        (cell.kind === "boutique" || cell.kind === "cinema")
+      ) {
+        comboBonus += 0.3;
+        comboTags.push("旗舰港湾 +30%");
       }
     }
 
@@ -321,9 +414,16 @@ export function analyzeLocalTown(state: LocalSaveState): TownAnalysisDTO {
   });
 
   const repFactor = 0.7 + state.reputation / 115;
+  const islandVisitorMult = islandId === "golden_harbor" ? 1.25 : 1.0;
   const totalVisitors = Math.max(
     12,
-    Math.round(rawVisitors * repFactor * weatherDef.visitorMult * (state.festivalActive ? 1.85 : 1.0))
+    Math.round(
+      rawVisitors *
+        repFactor *
+        weatherDef.visitorMult *
+        islandVisitorMult *
+        (state.festivalActive ? 1.85 : 1.0)
+    )
   );
   const totalAppeal = pre.reduce((s, p) => s + p.appeal, 0);
   const visitPool = Math.round(totalVisitors * 2.2);
@@ -448,9 +548,41 @@ export function analyzeLocalTown(state: LocalSaveState): TownAnalysisDTO {
 }
 
 export function buildTownDTO(state: LocalSaveState): TownDTO {
+  const { activeIsland, islands } = getNormalizedIslands(state);
+  const analysis = analyzeLocalTown(state);
+  const islandSummaries = ISLAND_ORDER.map((id) => {
+    const st = islands[id];
+    if (!st) {
+      return {
+        id,
+        name: ISLANDS[id].name,
+        unlocked: false,
+        landTier: 0,
+        shopCount: 0,
+        projectedProfit: 0,
+      };
+    }
+    const a =
+      id === activeIsland
+        ? analysis
+        : analyzeLocalTown(state, { id, grid: st.grid, landTier: st.landTier });
+    return {
+      id,
+      name: st.name || ISLANDS[id].name,
+      unlocked: true,
+      landTier: st.landTier,
+      shopCount: a.connectedShops,
+      projectedProfit: a.totalExpectedProfit,
+    };
+  });
+
   return {
     id: "local_town",
-    name: state.townName,
+    name: islands[activeIsland]?.name || state.townName,
+    motto: state.motto || "海风晴空，好店常开！",
+    activeIsland,
+    islands: islandSummaries,
+    likedTownsToday: state.likedTownsToday || [],
     day: state.day,
     cash: state.cash,
     reputation: state.reputation,
@@ -464,7 +596,7 @@ export function buildTownDTO(state: LocalSaveState): TownDTO {
     unlockedThemes: state.unlockedThemes,
     activeEvent: state.activeEvent,
     lastReport: state.lastReport,
-    analysis: analyzeLocalTown(state),
+    analysis,
   };
 }
 
@@ -523,13 +655,38 @@ export function applyLocalAction(
   prev: LocalSaveState,
   payload: Record<string, unknown>
 ): ActionOutcome {
+  const { activeIsland: curIslandId, islands: curIslands } = getNormalizedIslands(prev);
+  const clonedIslands: Partial<Record<IslandId, IslandState>> = {};
+  for (const k of ISLAND_ORDER) {
+    if (curIslands[k]) {
+      clonedIslands[k] = {
+        ...curIslands[k]!,
+        grid: curIslands[k]!.grid.map((c) => ({ ...c })),
+      };
+    }
+  }
   const next: LocalSaveState = {
     ...prev,
+    activeIsland: curIslandId,
+    islands: clonedIslands,
+    motto: prev.motto || "海风晴空，好店常开！",
+    likedTownsToday: [...(prev.likedTownsToday || [])],
     grid: prev.grid.map((c) => ({ ...c })),
     completedMilestones: [...prev.completedMilestones],
     unlockedThemes: [...prev.unlockedThemes],
     logs: [...prev.logs],
     updatedAt: Date.now(),
+  };
+
+  const syncCurIsland = () => {
+    const cur = next.activeIsland || "sunlit_main";
+    if (!next.islands) next.islands = {};
+    next.islands[cur] = {
+      id: cur,
+      name: next.islands[cur]?.name || next.townName || ISLANDS[cur].name,
+      landTier: next.landTier,
+      grid: next.grid.map((c) => ({ ...c })),
+    };
   };
 
   const pushLog = (summary: string, delta_cash = 0) => {
@@ -801,13 +958,132 @@ export function applyLocalAction(
     return { next, newlyCompleted: [] };
   }
 
+  if (action === "unlock_island") {
+    const islandId = String(payload.islandId) as IslandId;
+    const spec = ISLANDS[islandId];
+    if (!spec) {
+      return { next: prev, newlyCompleted: [], error: "未知岛屿" };
+    }
+    if (next.islands?.[islandId]) {
+      return { next: prev, newlyCompleted: [], error: `「${spec.name}」已经开放` };
+    }
+    const useTokens = Boolean(payload.useCredits);
+    let cashCost = 0;
+    if (useTokens) {
+      if (next.festivalTokens < spec.unlockCredits) {
+        return {
+          next: prev,
+          newlyCompleted: [],
+          error: `庆典券不足（需要 ${spec.unlockCredits} 券）`,
+        };
+      }
+      next.festivalTokens -= spec.unlockCredits;
+    } else {
+      cashCost = spec.unlockCash;
+      if (next.cash < cashCost) {
+        return {
+          next: prev,
+          newlyCompleted: [],
+          error: `资金不足，开辟「${spec.name}」需要 ¥${cashCost}`,
+        };
+      }
+      next.cash -= cashCost;
+    }
+    syncCurIsland();
+    const newGrid = createIslandStarterGrid(islandId);
+    next.islands![islandId] = {
+      id: islandId,
+      name: spec.name,
+      landTier: 0,
+      grid: newGrid,
+    };
+    next.activeIsland = islandId;
+    next.grid = newGrid.map((c) => ({ ...c }));
+    next.landTier = 0;
+    if (!next.unlockedThemes.includes(spec.defaultTheme)) {
+      next.unlockedThemes.push(spec.defaultTheme);
+    }
+    next.activeTheme = spec.defaultTheme;
+    pushLog(`开辟全新海岛「${spec.name}」并顺利登岛！`, -cashCost);
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "switch_island") {
+    const islandId = String(payload.islandId) as IslandId;
+    const spec = ISLANDS[islandId];
+    if (!spec || !next.islands?.[islandId]) {
+      return { next: prev, newlyCompleted: [], error: "该岛屿尚未开发" };
+    }
+    syncCurIsland();
+    const target = next.islands[islandId]!;
+    next.activeIsland = islandId;
+    next.grid = target.grid.map((c) => ({ ...c }));
+    next.landTier = target.landTier;
+    next.activeTheme = spec.defaultTheme;
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "interact_reward") {
+    const safeCash = Math.min(1200, Math.max(0, Math.round(Number(payload.cashDelta || 0))));
+    const safeRep = Math.min(3, Math.max(0, Math.round(Number(payload.repDelta || 0))));
+    const safeCredits = Math.min(3, Math.max(0, Math.round(Number(payload.creditDelta || 0))));
+    const label = String(payload.label || "街区互动奖励");
+    next.cash += safeCash;
+    next.reputation = Math.min(100, next.reputation + safeRep);
+    next.festivalTokens += safeCredits;
+    if (safeCash >= 150 || safeCredits > 0) {
+      pushLog(label, safeCash);
+    }
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "update_town_profile") {
+    const cleanName = String(payload.name || "").trim().slice(0, 14);
+    const cleanMotto = String(payload.motto || "").trim().slice(0, 24);
+    if (!cleanName) {
+      return { next: prev, newlyCompleted: [], error: "岛屿名称不能为空" };
+    }
+    const cur = next.activeIsland || "sunlit_main";
+    if (next.islands?.[cur]) {
+      next.islands[cur] = { ...next.islands[cur]!, name: cleanName };
+    }
+    if (cur === "sunlit_main") next.townName = cleanName;
+    next.motto = cleanMotto || "海风晴空，好店常开！";
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "like_rival_town") {
+    const key = String(payload.targetKey || "").trim();
+    if (!key) return { next: prev, newlyCompleted: [], error: "无效街区" };
+    if (next.likedTownsToday?.includes(key)) {
+      return { next: prev, newlyCompleted: [], error: "今天已经送过花啦，明天再来吧！" };
+    }
+    next.likedTownsToday = [...(next.likedTownsToday || []), key];
+    next.cash += 150;
+    next.reputation = Math.min(100, next.reputation + 1);
+    pushLog(`拜访并点赞「${key}」，收获邻街互访礼 +¥150`, 150);
+    return { next, newlyCompleted: [] };
+  }
+
   if (action === "settle_day") {
     if (next.activeEvent) {
       return { next: prev, newlyCompleted: [], error: "请先处理当前街区见闻" };
     }
+    syncCurIsland();
     const analysis = analyzeLocalTown(next);
-    const totalRevenue = analysis.totalExpectedRevenue;
-    const totalCost = analysis.totalDailyCost;
+    let totalRevenue = analysis.totalExpectedRevenue;
+    let totalCost = analysis.totalDailyCost;
+    let totalVisitors = analysis.totalVisitors;
+
+    for (const id of ISLAND_ORDER) {
+      if (id === (next.activeIsland || "sunlit_main") || !next.islands?.[id]) continue;
+      const st = next.islands[id]!;
+      const oa = analyzeLocalTown(next, { id, grid: st.grid, landTier: st.landTier });
+      totalRevenue += oa.totalExpectedRevenue;
+      totalCost += oa.totalDailyCost;
+      totalVisitors += oa.totalVisitors;
+    }
+
     const netProfit = totalRevenue - totalCost;
 
     let repDelta = 1;
@@ -826,6 +1102,7 @@ export function applyLocalAction(
     next.reputation = Math.max(10, Math.min(100, next.reputation + repDelta));
     next.day += 1;
     next.festivalActive = false;
+    next.likedTownsToday = [];
     // Small daily token reward for active play (100% free & compliant)
     next.festivalTokens += 2;
     next.weather = WEATHER_ORDER[(next.day - 1) % WEATHER_ORDER.length];
@@ -838,7 +1115,7 @@ export function applyLocalAction(
     const report: DayReportDTO = {
       day: settledDay,
       weatherName,
-      totalVisitors: analysis.totalVisitors,
+      totalVisitors,
       totalRevenue,
       totalCost,
       netProfit,
@@ -859,7 +1136,7 @@ export function applyLocalAction(
     };
     next.lastReport = report;
     pushLog(
-      `第 ${settledDay} 天营业结算（${analysis.totalVisitors} 人逛街）`,
+      `第 ${settledDay} 天营业结算（群岛共 ${totalVisitors} 人逛街）`,
       netProfit
     );
 

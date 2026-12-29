@@ -2,21 +2,31 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import {
   buildOrUpgradeCell,
+  claimInteractReward,
   collectLiveSales,
   demolishCell,
   expandLand,
   getFullGameSnapshot,
   hireStaff,
   launchFireworksFestival,
+  likeRivalTown,
   moveOrSwapCell,
   requestEmergencyLoan,
   resolveTownEvent,
   setCellPricing,
   settleBusinessDay,
+  switchIsland,
+  unlockIsland,
   unlockMonumentLandmark,
   unlockOrEquipTownTheme,
+  updateTownProfile,
 } from "@/lib/game-engine";
-import type { PricingTier, TileKind, TownThemeId } from "@/lib/game-config";
+import type {
+  IslandId,
+  PricingTier,
+  TileKind,
+  TownThemeId,
+} from "@/lib/game-config";
 
 export async function POST(req: Request) {
   try {
@@ -65,6 +75,35 @@ export async function POST(req: Request) {
         break;
       case "expand_land":
         result = expandLand(user.id, Boolean(body.useCredits));
+        break;
+      case "unlock_island":
+        result = unlockIsland(
+          user.id,
+          body.islandId as IslandId,
+          Boolean(body.useCredits)
+        );
+        break;
+      case "switch_island":
+        result = switchIsland(user.id, body.islandId as IslandId);
+        break;
+      case "interact_reward":
+        result = claimInteractReward(user.id, {
+          kind: String(body.kind || "tourist"),
+          cashDelta: Number(body.cashDelta || 0),
+          repDelta: Number(body.repDelta || 0),
+          creditDelta: Number(body.creditDelta || 0),
+          label: String(body.label || ""),
+        });
+        break;
+      case "update_town_profile":
+        result = updateTownProfile(
+          user.id,
+          String(body.name || ""),
+          String(body.motto || "")
+        );
+        break;
+      case "like_rival_town":
+        result = likeRivalTown(user.id, String(body.targetKey || ""));
         break;
       case "settle_day":
         result = settleBusinessDay(user.id);

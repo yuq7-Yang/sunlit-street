@@ -189,7 +189,51 @@ async function run() {
   });
   assert.equal(badTap.status, 400);
 
-  console.log("ALL 7 SUNLIT STREET E2E SCENARIOS PASSED!");
+  console.log("8. Testing multi-island unlocking/switching, interactive rewards, motto & rival town liking...");
+  // Give Account A cash via live sales + interact reward so it can unlock Sakura Onsen Island (¥12,000)
+  for (let i = 0; i < 3; i++) {
+    const ls = await action(jar, { action: "collect_live_sales", amount: 4500 });
+    assert.equal(ls.status, 200, ls.text);
+  }
+  const unlockIsl = await action(jar, { action: "unlock_island", islandId: "sakura_onsen", useCredits: false });
+  assert.equal(unlockIsl.status, 200, unlockIsl.text);
+  assert.equal(unlockIsl.json.snapshot.town.activeIsland, "sakura_onsen");
+  assert.equal(unlockIsl.json.snapshot.town.islands.filter((x) => x.unlocked).length, 2);
+  // Switch back to sunlit_main and verify bookstore at cell 23 is still preserved!
+  const swBack = await action(jar, { action: "switch_island", islandId: "sunlit_main" });
+  assert.equal(swBack.status, 200, swBack.text);
+  assert.equal(swBack.json.snapshot.town.activeIsland, "sunlit_main");
+  assert.equal(swBack.json.snapshot.town.analysis.cells[23].kind, "bookstore");
+
+  // Interactive VIP + Balloon reward
+  const vipRes = await action(jar, {
+    action: "interact_reward",
+    kind: "vip",
+    cashDelta: 450,
+    repDelta: 2,
+    creditDelta: 1,
+    label: "招待金冠VIP",
+  });
+  assert.equal(vipRes.status, 200, vipRes.text);
+  assert.equal(vipRes.json.result.cashDelta, 450);
+
+  // Custom motto & town name
+  const profRes = await action(jar, {
+    action: "update_town_profile",
+    name: "海风梦想岛",
+    motto: "欢迎来喝手冲咖啡！",
+  });
+  assert.equal(profRes.status, 200, profRes.text);
+  assert.equal(profRes.json.snapshot.town.name, "海风梦想岛");
+  assert.equal(profRes.json.snapshot.town.motto, "欢迎来喝手冲咖啡！");
+
+  // Mutual-visit rival town liking (+¥150 once per day)
+  const like1 = await action(jar, { action: "like_rival_town", targetKey: "浅草晴空步行街" });
+  assert.equal(like1.status, 200, like1.text);
+  const likeDup = await action(jar, { action: "like_rival_town", targetKey: "浅草晴空步行街" });
+  assert.equal(likeDup.status, 400);
+
+  console.log("ALL 8 SUNLIT STREET E2E SCENARIOS PASSED!");
 }
 
 run().catch((err) => {

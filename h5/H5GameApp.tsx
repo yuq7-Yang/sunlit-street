@@ -3,13 +3,16 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Award,
+  BellRing,
   Building2,
   Check,
   ChevronDown,
   ChevronUp,
+  Compass,
   Eye,
   EyeOff,
   FastForward,
+  Heart,
   HelpCircle,
   Landmark,
   LogOut,
@@ -48,6 +51,7 @@ import {
   TILES,
   TOWN_THEMES,
   WEATHERS,
+  type IslandId,
   type PricingTier,
   type TileKind,
   type TownThemeId,
@@ -65,10 +69,15 @@ import {
   type AccountProfile,
   type TapAchievementKey,
 } from "@/lib/taptap-bridge";
-import { SunlitTownCanvas, type TownFxEvent } from "@/components/SunlitTownCanvas";
+import {
+  SunlitTownCanvas,
+  type InteractEntityEvent,
+  type TownFxEvent,
+} from "@/components/SunlitTownCanvas";
 import { TownThumbIcon } from "@/components/TownThumbIcon";
 import { TownGuideTour } from "@/components/TownGuideTour";
 import { ShopOverviewModal } from "@/components/ShopOverviewModal";
+import { IslandHubModal } from "@/components/IslandHubModal";
 import type { DayReportDTO } from "@/components/types";
 import { sfx } from "@/lib/sfx";
 
@@ -79,7 +88,8 @@ type OverlayDrawer =
   | "achievements"
   | "expand"
   | "account"
-  | "shops";
+  | "shops"
+  | "islands";
 
 const ACHIEVEMENT_LIST: { id: TapAchievementKey; title: string; desc: string }[] = [
   { id: "ms_shops_5", title: "初露锋芒", desc: "在步行街旁开满 5 家营业店铺" },
@@ -135,6 +145,8 @@ export function H5GameApp() {
   const [topCollapsed, setTopCollapsed] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [showShopHud, setShowShopHud] = useState<boolean>(true);
+  const [rushWaveTick, setRushWaveTick] = useState<number>(0);
+  const [bellCooldown, setBellCooldown] = useState<number>(0);
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
     try {
       const acc = taptapBridge.getActiveAccount();
@@ -201,6 +213,44 @@ export function H5GameApp() {
     }));
     liveDirtyRef.current = true;
     setSave((prev) => applyLocalAction(prev, { action: "live_sale", amount }).next);
+  }
+
+  useEffect(() => {
+    if (bellCooldown <= 0) return;
+    const t = window.setTimeout(() => {
+      setBellCooldown((c) => Math.max(0, c - 1));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [bellCooldown]);
+
+  function handleInteractEntity(ev: InteractEntityEvent) {
+    if (ev.kind === "tourist") sfx.click();
+    else sfx.coin();
+    if (ev.kind !== "tourist") {
+      setToast({ type: "ok", text: ev.label });
+    }
+    liveDirtyRef.current = true;
+    setSave((prev) =>
+      applyLocalAction(prev, { action: "interact_reward", ...ev }).next
+    );
+  }
+
+  function handleRingBell() {
+    if (bellCooldown > 0) return;
+    sfx.coin();
+    setRushWaveTick((n) => n + 1);
+    setBellCooldown(20);
+    setToast({
+      type: "ok",
+      text: "摇响招财铃！大批游客涌入步行街热购中～",
+    });
+    handleInteractEntity({
+      kind: "tourist",
+      cashDelta: 60,
+      repDelta: 0,
+      creditDelta: 0,
+      label: "摇铃揽客热潮",
+    });
   }
 
   const town = useMemo(() => buildTownDTO(save), [save]);
@@ -309,6 +359,20 @@ export function H5GameApp() {
         });
       } else if (payload.action === "move") {
         setToast({ type: "ok", text: "已更新建筑/步行街位置" });
+      } else if (payload.action === "unlock_island") {
+        sfx.cycle();
+        setLiveShopEarned({});
+        setSelectedCell(null);
+        setToast({ type: "ok", text: "全新海岛开辟成功！已扬帆登岛，快规划新商圈吧" });
+      } else if (payload.action === "switch_island") {
+        setLiveShopEarned({});
+        setSelectedCell(null);
+        setToast({ type: "ok", text: "已扬帆切换至目标海岛" });
+      } else if (payload.action === "update_town_profile") {
+        setToast({ type: "ok", text: "已保存当前岛屿名牌与迎宾标语！" });
+      } else if (payload.action === "like_rival_town") {
+        sfx.coin();
+        setToast({ type: "ok", text: "送花点赞成功！收到邻街互访礼 +¥150、口碑 +1" });
       } else if (payload.action === "expand_land") {
         sfx.cycle();
         setToast({ type: "ok", text: "外围草地已开放，可以继续向外扩建了" });
@@ -532,6 +596,7 @@ export function H5GameApp() {
         simSpeed={simSpeed}
         fxBatch={fxBatch}
         liveShopEarned={liveShopEarned}
+        rushWaveTick={rushWaveTick}
         onSelectCell={(idx) => {
           sfx.click();
           setSelectedCell(idx);
@@ -552,6 +617,7 @@ export function H5GameApp() {
           setMovingFromCell(null);
         }}
         onShopSale={handleShopSale}
+        onInteractEntity={handleInteractEntity}
         onRequestExpand={() => {
           sfx.click();
           if (nextLandTier) setDrawer("expand");
@@ -881,8 +947,40 @@ export function H5GameApp() {
         onClose={closeTutorial}
       />
 
-      {/* LEFT SIDEBAR: SHOPS / FESTIVAL / EXPAND / LEADERBOARD / ACHIEVEMENTS */}
-      <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+      {/* LEFT SIDEBAR: ISLANDS / BELL / SHOPS / FESTIVAL / EXPAND / LEADERBOARD / ACHIEVEMENTS */}
+      <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1.5">
+        <button
+          onClick={() => {
+            sfx.click();
+            setDrawer("islands");
+          }}
+          className="flex flex-col items-center gap-0.5 rounded-2xl border border-sky-400/80 bg-[#F0F9FF]/94 px-2 py-2 text-[#0369A1] shadow-md backdrop-blur-md"
+        >
+          <Compass className="h-4 w-4 text-[#0284C7]" />
+          <span className="text-[10px] font-black">
+            群岛{town.islands.filter((i) => i.unlocked).length}/3
+          </span>
+        </button>
+
+        <button
+          disabled={bellCooldown > 0}
+          onClick={handleRingBell}
+          className={`flex flex-col items-center gap-0.5 rounded-2xl border px-2 py-2 shadow-md backdrop-blur-md ${
+            bellCooldown > 0
+              ? "border-[#DFD1BA] bg-[#F6EFE2]/90 text-[#8C7D6E]"
+              : "border-amber-400 bg-amber-50/95 text-amber-900"
+          }`}
+        >
+          <BellRing
+            className={`h-4 w-4 ${
+              bellCooldown > 0 ? "text-[#A49686]" : "text-amber-600"
+            }`}
+          />
+          <span className="text-[10px] font-black">
+            {bellCooldown > 0 ? `${bellCooldown}s` : "摇铃"}
+          </span>
+        </button>
+
         <button
           onClick={() => {
             sfx.click();
@@ -1593,9 +1691,38 @@ export function H5GameApp() {
                         {r.owner} · 第 {r.day} 天
                       </div>
                     </div>
-                    <span className="font-mono font-black text-[#2A7B4F]">
-                      ¥{r.worth.toLocaleString()}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-black text-[#2A7B4F]">
+                        ¥{r.worth.toLocaleString()}
+                      </span>
+                      {!r.isSelf && (
+                        <button
+                          disabled={town.likedTownsToday.includes(r.name)}
+                          onClick={() =>
+                            runAction({
+                              action: "like_rival_town",
+                              targetKey: r.name,
+                            })
+                          }
+                          className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold ${
+                            town.likedTownsToday.includes(r.name)
+                              ? "border-[#E5D7BF] bg-[#F5ECDC] text-[#8C7D6E]"
+                              : "border-rose-300 bg-rose-50 text-rose-700"
+                          }`}
+                        >
+                          <Heart
+                            className={`h-3 w-3 ${
+                              town.likedTownsToday.includes(r.name)
+                                ? "fill-rose-400 text-rose-400"
+                                : "text-rose-500"
+                            }`}
+                          />
+                          {town.likedTownsToday.includes(r.name)
+                            ? "已送花"
+                            : "送花+¥150"}
+                        </button>
+                      )}
+                    </div>
                   </div>
                 ))}
               </div>
@@ -1636,6 +1763,23 @@ export function H5GameApp() {
             </div>
           </div>
         </div>
+      )}
+
+      {drawer === "islands" && (
+        <IslandHubModal
+          town={town}
+          festivalTokens={save.festivalTokens}
+          onSwitchIsland={(islandId: IslandId) =>
+            runAction({ action: "switch_island", islandId })
+          }
+          onUnlockIsland={(islandId: IslandId, useCredits: boolean) =>
+            runAction({ action: "unlock_island", islandId, useCredits })
+          }
+          onUpdateProfile={(name: string, motto: string) =>
+            runAction({ action: "update_town_profile", name, motto })
+          }
+          onClose={() => setDrawer(null)}
+        />
       )}
 
       {drawer === "shops" && (

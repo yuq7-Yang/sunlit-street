@@ -1,5 +1,6 @@
 import type {
   CellState,
+  IslandId,
   PricingTier,
   TileKind,
   TownEvent,
@@ -27,9 +28,22 @@ export interface CellAnalysisDTO {
   mood: "旺铺" | "正常" | "排队拥挤" | "偏贵" | "未通道路" | "景观";
 }
 
+export interface IslandSummaryDTO {
+  id: IslandId;
+  name: string;
+  unlocked: boolean;
+  landTier: number;
+  shopCount: number;
+  projectedProfit: number;
+}
+
 export interface TownDTO {
   id: string;
   name: string;
+  motto: string;
+  activeIsland: IslandId;
+  islands: IslandSummaryDTO[];
+  likedTownsToday: string[];
   day: number;
   cash: number;
   reputation: number;

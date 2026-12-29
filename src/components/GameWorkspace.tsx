@@ -5,12 +5,15 @@ import {
   AlertTriangle,
   ArrowLeftRight,
   Award,
+  BellRing,
   Building2,
   ChevronDown,
   ChevronUp,
+  Compass,
   Eye,
   EyeOff,
   FastForward,
+  Heart,
   HelpCircle,
   Maximize2,
   Pause,
@@ -41,16 +44,22 @@ import {
   PRICING_TIERS,
   TILES,
   WEATHERS,
+  type IslandId,
   type PricingTier,
   type TileKind,
 } from "@/lib/game-config";
 import type { DayReportDTO, GameSnapshot } from "./types";
-import { SunlitTownCanvas, type TownFxEvent } from "./SunlitTownCanvas";
+import {
+  SunlitTownCanvas,
+  type InteractEntityEvent,
+  type TownFxEvent,
+} from "./SunlitTownCanvas";
 import { TownThumbIcon } from "./TownThumbIcon";
 import { TownStorePanel } from "./TownStoreModal";
 import { AccountModal } from "./AccountModal";
 import { TownGuideTour } from "./TownGuideTour";
 import { ShopOverviewModal } from "./ShopOverviewModal";
+import { IslandHubModal } from "./IslandHubModal";
 import { sfx } from "@/lib/sfx";
 
 type OverlayDrawer =
@@ -59,7 +68,8 @@ type OverlayDrawer =
   | "leaderboard"
   | "expand"
   | "account"
-  | "shops";
+  | "shops"
+  | "islands";
 
 export function GameWorkspace({
   snapshot,
@@ -99,6 +109,8 @@ export function GameWorkspace({
   const [topCollapsed, setTopCollapsed] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [showShopHud, setShowShopHud] = useState<boolean>(true);
+  const [rushWaveTick, setRushWaveTick] = useState<number>(0);
+  const [bellCooldown, setBellCooldown] = useState<number>(0);
   const fxCounterRef = useRef(1);
 
   const tutorialStorageKey = `sunlit_tutorial_done_v1::${user.id}`;
@@ -176,6 +188,56 @@ export function GameWorkspace({
     }));
     pendingLiveCashRef.current += amount;
     setPendingLiveCash((prev) => prev + amount);
+  }
+
+  useEffect(() => {
+    if (bellCooldown <= 0) return;
+    const t = window.setTimeout(() => {
+      setBellCooldown((c) => Math.max(0, c - 1));
+    }, 1000);
+    return () => window.clearTimeout(t);
+  }, [bellCooldown]);
+
+  async function handleInteractEntity(ev: InteractEntityEvent) {
+    if (ev.kind === "tourist") sfx.click();
+    else sfx.coin();
+
+    if (ev.kind !== "tourist") {
+      setToast({ type: "ok", text: ev.label });
+    }
+    try {
+      const res = await fetch("/api/game/action", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "interact_reward",
+          ...ev,
+        }),
+      });
+      if (res.ok) {
+        await onRefreshRef.current();
+      }
+    } catch {
+      // ignore transient interact error
+    }
+  }
+
+  function handleRingBell() {
+    if (bellCooldown > 0) return;
+    sfx.coin();
+    setRushWaveTick((n) => n + 1);
+    setBellCooldown(20);
+    setToast({
+      type: "ok",
+      text: "摇响招财铃！大批游客涌入步行街热购中～",
+    });
+    void handleInteractEntity({
+      kind: "tourist",
+      cashDelta: 60,
+      repDelta: 0,
+      creditDelta: 0,
+      label: "摇铃揽客热潮",
+    });
   }
 
   function pushFxList(
@@ -259,6 +321,32 @@ export function GameWorkspace({
           setToast({
             type: "ok",
             text: data.result?.swapped ? "已互换两处建筑/步行街位置" : "已搬迁到新位置",
+          });
+        } else if (payload.action === "unlock_island") {
+          sfx.cycle();
+          setLiveShopEarned({});
+          setSelectedCell(null);
+          setToast({
+            type: "ok",
+            text: "全新海岛开辟成功！已扬帆登岛，快规划新商圈吧",
+          });
+        } else if (payload.action === "switch_island") {
+          setLiveShopEarned({});
+          setSelectedCell(null);
+          setToast({
+            type: "ok",
+            text: `已切换至「${data.result?.name || "目标岛屿"}」`,
+          });
+        } else if (payload.action === "update_town_profile") {
+          setToast({
+            type: "ok",
+            text: `已保存名牌「${data.result?.name}」与迎宾标语！`,
+          });
+        } else if (payload.action === "like_rival_town") {
+          sfx.coin();
+          setToast({
+            type: "ok",
+            text: `送花点赞成功！收到邻街互访礼 +¥${data.result?.rewardCash || 150}、口碑 +1`,
           });
         } else if (payload.action === "expand_land") {
           sfx.cycle();
@@ -384,6 +472,7 @@ export function GameWorkspace({
         simSpeed={simSpeed}
         fxBatch={fxBatch}
         liveShopEarned={liveShopEarned}
+        rushWaveTick={rushWaveTick}
         onSelectCell={(idx) => {
           sfx.click();
           setSelectedCell(idx);
@@ -404,6 +493,7 @@ export function GameWorkspace({
           setMovingFromCell(null);
         }}
         onShopSale={handleShopSale}
+        onInteractEntity={handleInteractEntity}
         onRequestExpand={() => {
           sfx.click();
           if (nextLandTier) setDrawer("expand");
@@ -743,6 +833,39 @@ export function GameWorkspace({
 
       {/* LEFT-EDGE COMPACT WOODEN SIDEBAR */}
       <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+        <button
+          onClick={() => {
+            sfx.click();
+            setDrawer("islands");
+          }}
+          className="relative flex flex-col items-center gap-1 rounded-2xl border border-sky-400/80 bg-[#F0F9FF]/94 px-2.5 py-2.5 text-[#0369A1] shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition hover:-translate-y-0.5"
+        >
+          <Compass className="h-4 w-4 text-[#0284C7]" />
+          <span className="text-[10px] font-black">
+            群岛 {town.islands.filter((i) => i.unlocked).length}/3
+          </span>
+        </button>
+
+        <button
+          disabled={bellCooldown > 0}
+          onClick={handleRingBell}
+          title="摇响招财铃，召唤一波游客热购！"
+          className={`flex flex-col items-center gap-1 rounded-2xl border px-2.5 py-2.5 shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition ${
+            bellCooldown > 0
+              ? "border-[#DFD1BA] bg-[#F6EFE2]/90 text-[#8C7D6E]"
+              : "border-amber-400 bg-amber-50/95 text-amber-900 hover:-translate-y-0.5"
+          }`}
+        >
+          <BellRing
+            className={`h-4 w-4 ${
+              bellCooldown > 0 ? "text-[#A49686]" : "text-amber-600"
+            }`}
+          />
+          <span className="text-[10px] font-black">
+            {bellCooldown > 0 ? `${bellCooldown}s` : "摇铃"}
+          </span>
+        </button>
+
         <button
           onClick={() => {
             sfx.click();
@@ -1421,9 +1544,41 @@ export function GameWorkspace({
                             </div>
                           </div>
                         </div>
-                        <span className="font-mono text-sm font-black text-[#2A7B4F]">
-                          ¥{Math.round(row.net_worth).toLocaleString()}
-                        </span>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-sm font-black text-[#2A7B4F]">
+                            ¥{Math.round(row.net_worth).toLocaleString()}
+                          </span>
+                          {row.town_name !== town.name && (
+                            <button
+                              disabled={
+                                busy ||
+                                town.likedTownsToday.includes(row.town_name)
+                              }
+                              onClick={() =>
+                                dispatchAction({
+                                  action: "like_rival_town",
+                                  targetKey: row.town_name,
+                                })
+                              }
+                              className={`flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-bold transition ${
+                                town.likedTownsToday.includes(row.town_name)
+                                  ? "border-[#E5D7BF] bg-[#F5ECDC] text-[#8C7D6E]"
+                                  : "border-rose-300 bg-rose-50 text-rose-700 hover:bg-rose-100"
+                              }`}
+                            >
+                              <Heart
+                                className={`h-3 w-3 ${
+                                  town.likedTownsToday.includes(row.town_name)
+                                    ? "fill-rose-400 text-rose-400"
+                                    : "text-rose-500"
+                                }`}
+                              />
+                              {town.likedTownsToday.includes(row.town_name)
+                                ? "已送花"
+                                : "送花+¥150"}
+                            </button>
+                          )}
+                        </div>
                       </div>
                     ))}
                   </div>
@@ -1473,6 +1628,24 @@ export function GameWorkspace({
             )}
           </div>
         </div>
+      )}
+
+      {drawer === "islands" && (
+        <IslandHubModal
+          town={town}
+          festivalTokens={user.credits}
+          busy={busy}
+          onSwitchIsland={(islandId: IslandId) =>
+            dispatchAction({ action: "switch_island", islandId })
+          }
+          onUnlockIsland={(islandId: IslandId, useCredits: boolean) =>
+            dispatchAction({ action: "unlock_island", islandId, useCredits })
+          }
+          onUpdateProfile={(name: string, motto: string) =>
+            dispatchAction({ action: "update_town_profile", name, motto })
+          }
+          onClose={() => setDrawer(null)}
+        />
       )}
 
       {drawer === "shops" && (

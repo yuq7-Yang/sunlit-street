@@ -3,6 +3,7 @@
 import React, { useEffect, useRef } from "react";
 import {
   GRID_SIZE,
+  ISLANDS,
   isCellUnlocked,
   LAND_TIERS,
   TILES,
@@ -28,6 +29,14 @@ export interface TownFxEvent {
   burst?: boolean;
 }
 
+export interface InteractEntityEvent {
+  kind: "vip" | "tourist" | "balloon" | "bottle";
+  cashDelta: number;
+  repDelta: number;
+  creditDelta: number;
+  label: string;
+}
+
 interface Pedestrian {
   path: number[];
   stepIdx: number;
@@ -36,10 +45,24 @@ interface Pedestrian {
   shirt: string;
   hair: string;
   carryingBag: boolean;
+  isVip?: boolean;
+  vipCooldown?: number;
   bubble?: string;
   bubbleTimer: number;
   offsetX: number;
   offsetY: number;
+  lastX: number;
+  lastY: number;
+}
+
+interface MapCollectible {
+  id: number;
+  kind: "balloon" | "bottle";
+  x: number;
+  y: number;
+  vx: number;
+  bobPhase: number;
+  color: string;
 }
 
 interface FloatingCoin {
@@ -184,12 +207,14 @@ export function SunlitTownCanvas({
   simSpeed,
   fxBatch,
   liveShopEarned = {},
+  rushWaveTick = 0,
   onSelectCell,
   onPlaceArmed,
   onCancelArmed,
   onMoveCell,
   onCancelMove,
   onShopSale,
+  onInteractEntity,
   onRequestExpand,
   onZoomChange,
   onMapInteract,
@@ -204,12 +229,14 @@ export function SunlitTownCanvas({
   simSpeed: 0 | 1 | 2;
   fxBatch: TownFxEvent[];
   liveShopEarned?: Record<number, number>;
+  rushWaveTick?: number;
   onSelectCell: (cellIndex: number | null) => void;
   onPlaceArmed: (cellIndex: number) => void;
   onCancelArmed: () => void;
   onMoveCell?: (fromIndex: number, toIndex: number) => void;
   onCancelMove?: () => void;
   onShopSale?: (cellIndex: number, amount: number) => void;
+  onInteractEntity?: (ev: InteractEntityEvent) => void;
   onRequestExpand: () => void;
   onZoomChange: (nextZoom: number) => void;
   onMapInteract?: () => void;
@@ -218,6 +245,7 @@ export function SunlitTownCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<Partial<Record<TileKind, HTMLImageElement>>>({});
   const hoveredRef = useRef<number | null>(null);
+  const mousePosRef = useRef({ x: -999, y: -999 });
   const panRef = useRef({ x: 0, y: 12 });
   const dragRef = useRef({
     down: false,
@@ -228,6 +256,10 @@ export function SunlitTownCanvas({
     origPanY: 0,
   });
   const walkersRef = useRef<Pedestrian[]>([]);
+  const collectiblesRef = useRef<MapCollectible[]>([]);
+  const collectibleSeqRef = useRef(1);
+  const hypeFramesRef = useRef(0);
+  const lastRushTickRef = useRef(rushWaveTick);
   const coinsRef = useRef<FloatingCoin[]>([]);
   const sparksRef = useRef<Spark[]>([]);
   const petalsRef = useRef<Petal[]>([]);
@@ -250,6 +282,7 @@ export function SunlitTownCanvas({
     onMoveCell,
     onCancelMove,
     onShopSale,
+    onInteractEntity,
     onRequestExpand,
     onZoomChange,
     onMapInteract,
@@ -271,12 +304,33 @@ export function SunlitTownCanvas({
       onMoveCell,
       onCancelMove,
       onShopSale,
+      onInteractEntity,
       onRequestExpand,
       onZoomChange,
       onMapInteract,
       showShopHud,
     };
   });
+
+  // Reset pedestrians when switching to a different island so they spawn on its roads
+  useEffect(() => {
+    walkersRef.current = [];
+  }, [town.activeIsland]);
+
+  // Trigger shopping rush wave when player rings the street bell!
+  useEffect(() => {
+    if (rushWaveTick <= lastRushTickRef.current) return;
+    lastRushTickRef.current = rushWaveTick;
+    hypeFramesRef.current = Math.max(hypeFramesRef.current, 660); // ~11s rush
+    const rushPhrases = ["摇铃特惠冲呀!", "限时大促快去买!", "全场嗨购!", "老板太热情了!"];
+    for (let i = 0; i < walkersRef.current.length; i++) {
+      if (i % 2 === 0) {
+        walkersRef.current[i].bubble =
+          rushPhrases[i % rushPhrases.length];
+        walkersRef.current[i].bubbleTimer = 95;
+      }
+    }
+  }, [rushWaveTick]);
 
   // Preload all 9 ornate 3D building PNG sprites once
   useEffect(() => {
@@ -454,6 +508,7 @@ export function SunlitTownCanvas({
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
+      mousePosRef.current = { x: mx, y: my };
 
       if (dragRef.current.down) {
         const dx = e.clientX - dragRef.current.startX;
@@ -483,6 +538,150 @@ export function SunlitTownCanvas({
           : "grab";
     };
 
+    const tryInteractAt = (mx: number, my: number): boolean => {
+      const { armedKind: armed, movingFromCell: movingFrom, town: curTown } = propsRef.current;
+      if (armed || movingFrom !== null) return false;
+
+      // 1. Check Sky Hot-Air Balloons & Sea Drift Bottles first!
+      for (let i = collectiblesRef.current.length - 1; i >= 0; i--) {
+        const col = collectiblesRef.current[i];
+        const hitR = col.kind === "balloon" ? 30 : 24;
+        if (Math.hypot(mx - col.x, my - col.y) <= hitR) {
+          collectiblesRef.current.splice(i, 1);
+          const isBalloon = col.kind === "balloon";
+          const cashBonus = isBalloon
+            ? 260 + Math.floor(Math.random() * 180)
+            : 180 + Math.floor(Math.random() * 140);
+          const creditBonus = isBalloon ? 1 : 0;
+          const repBonus = isBalloon ? 0 : 1;
+          const bottleNotes = [
+            "「远方岛民寄语：祝贵街生意兴隆！」",
+            "「海风捎来好评：咖啡香飘到海上了！」",
+            "「漂流瓶藏宝图：附赠一袋金币！」",
+          ];
+          const note = bottleNotes[Math.floor(Math.random() * bottleNotes.length)];
+
+          coinsRef.current.push({
+            x: col.x,
+            y: col.y - 12,
+            vy: -0.8,
+            life: 0,
+            maxLife: 88,
+            text: isBalloon ? `+¥${cashBonus} +1券!` : `+¥${cashBonus} 口碑+1`,
+            color: isBalloon ? "#FDE047" : "#67E8F9",
+          });
+          for (let s = 0; s < 18; s++) {
+            const ang = (Math.PI * 2 * s) / 18;
+            sparksRef.current.push({
+              x: col.x,
+              y: col.y,
+              vx: Math.cos(ang) * (1.8 + Math.random() * 2.2),
+              vy: Math.sin(ang) * (1.8 + Math.random() * 2.2) - 1,
+              life: 0,
+              maxLife: 40,
+              size: 3.4,
+              color: isBalloon ? (s % 2 === 0 ? "#F43F5E" : "#FDE047") : "#38BDF8",
+            });
+          }
+          propsRef.current.onInteractEntity?.({
+            kind: col.kind,
+            cashDelta: cashBonus,
+            repDelta: repBonus,
+            creditDelta: creditBonus,
+            label: isBalloon
+              ? `戳破晴空热气球礼盒，收获 +¥${cashBonus} 与 +1 免费庆典券！`
+              : `拾取海面漂流瓶 ${note} +¥${cashBonus}、口碑 +1`,
+          });
+          return true;
+        }
+      }
+
+      // 2. Check Golden-Crown VIP Bloggers!
+      for (const wk of walkersRef.current) {
+        if (!wk.isVip || (wk.vipCooldown ?? 0) > 0) continue;
+        if (Math.hypot(mx - wk.lastX, my - (wk.lastY - 12)) <= 24) {
+          wk.vipCooldown = 480;
+          wk.isVip = false;
+          wk.bubble = "五星好评必冲!!";
+          wk.bubbleTimer = 110;
+          hypeFramesRef.current = Math.max(hypeFramesRef.current, 900); // 15s VIP hype!
+          const vipTip =
+            curTown.activeIsland === "sakura_onsen"
+              ? 520 + Math.floor(Math.random() * 180)
+              : 380 + Math.floor(Math.random() * 160);
+          coinsRef.current.push({
+            x: wk.lastX,
+            y: wk.lastY - 26,
+            vy: -0.78,
+            life: 0,
+            maxLife: 92,
+            text: `VIP打赏 +¥${vipTip}!`,
+            color: "#FDE047",
+          });
+          for (let s = 0; s < 22; s++) {
+            const ang = (Math.PI * 2 * s) / 22;
+            sparksRef.current.push({
+              x: wk.lastX,
+              y: wk.lastY - 10,
+              vx: Math.cos(ang) * (2.0 + Math.random() * 2.4),
+              vy: Math.sin(ang) * (1.8 + Math.random() * 2) - 1.5,
+              life: 0,
+              maxLife: 44,
+              size: 3.5,
+              color: s % 2 === 0 ? "#FDE047" : "#FB7185",
+            });
+          }
+          propsRef.current.onInteractEntity?.({
+            kind: "vip",
+            cashDelta: vipTip,
+            repDelta: 2,
+            creditDelta: 0,
+            label: `接待金冠 VIP 探店博主，收获打赏 +¥${vipTip}、口碑 +2，全街进入 15 秒打卡热潮！`,
+          });
+          return true;
+        }
+      }
+
+      // 3. Check Regular Strolling Tourists (only if not clicking directly on a building!)
+      const { tileW, tileH, ox, oy } = getLayout();
+      const hitTile = screenToCell(mx, my, ox, oy, tileW, tileH);
+      const hitCellKind = hitTile !== null ? curTown.grid[hitTile]?.kind : null;
+      if (!hitCellKind || hitCellKind === "road") {
+        for (const wk of walkersRef.current) {
+          if (Math.hypot(mx - wk.lastX, my - (wk.lastY - 8)) <= 16) {
+            const tip = curTown.activeIsland === "sakura_onsen" ? 50 : 28;
+            const greetings = [
+              "掌柜你好呀~",
+              "这街超好逛!",
+              curTown.motto ? `「${curTown.motto.slice(0, 10)}」` : "五星好评!",
+              "下次还来玩!",
+            ];
+            wk.bubble = greetings[Math.floor(Math.random() * greetings.length)];
+            wk.bubbleTimer = 85;
+            coinsRef.current.push({
+              x: wk.lastX,
+              y: wk.lastY - 20,
+              vy: -0.7,
+              life: 0,
+              maxLife: 68,
+              text: `♥ +¥${tip}`,
+              color: "#F9A8D4",
+            });
+            propsRef.current.onInteractEntity?.({
+              kind: "tourist",
+              cashDelta: tip,
+              repDelta: 0,
+              creditDelta: 0,
+              label: `与游客互动打招呼，收到开心小费 +¥${tip}`,
+            });
+            return true;
+          }
+        }
+      }
+
+      return false;
+    };
+
     const onMouseUp = (e: MouseEvent) => {
       if (!dragRef.current.down) return;
       const wasDragged = dragRef.current.moved;
@@ -492,6 +691,8 @@ export function SunlitTownCanvas({
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
       const my = e.clientY - rect.top;
+      if (tryInteractAt(mx, my)) return;
+
       const { tileW, tileH, ox, oy } = getLayout();
       const hit = screenToCell(mx, my, ox, oy, tileW, tileH);
       const {
@@ -588,6 +789,7 @@ export function SunlitTownCanvas({
       const rect = canvas.getBoundingClientRect();
       const mx = touch.clientX - rect.left;
       const my = touch.clientY - rect.top;
+      if (tryInteractAt(mx, my)) return;
       const { tileW, tileH, ox, oy } = getLayout();
       const hit = screenToCell(mx, my, ox, oy, tileW, tileH);
       const {
@@ -651,19 +853,29 @@ export function SunlitTownCanvas({
         "听说拉面超赞！",
         "面包刚出炉诶！",
       ];
-      const giveInitialBubble = initialSpread && Math.random() < 0.38;
+      const hasVipAlready = walkersRef.current.some((w) => w.isVip);
+      const makeVip = !hasVipAlready && Math.random() < 0.22;
+      const giveInitialBubble = makeVip || (initialSpread && Math.random() < 0.38);
       return {
         path: path.length > 1 ? path : [start, dest],
         stepIdx: 0,
         t: Math.random(),
         speed: 0.011 + Math.random() * 0.009,
-        shirt: SHIRTS[Math.floor(Math.random() * SHIRTS.length)],
+        shirt: makeVip ? "#D97706" : SHIRTS[Math.floor(Math.random() * SHIRTS.length)],
         hair: HAIRS[Math.floor(Math.random() * HAIRS.length)],
         carryingBag: initialSpread ? Math.random() < 0.35 : false,
-        bubble: giveInitialBubble ? pickVariedBubble(starterBubbles) : undefined,
-        bubbleTimer: giveInitialBubble ? 80 + Math.floor(Math.random() * 55) : 0,
+        isVip: makeVip,
+        vipCooldown: 0,
+        bubble: makeVip
+          ? "探店博主来打卡!"
+          : giveInitialBubble
+          ? pickVariedBubble(starterBubbles)
+          : undefined,
+        bubbleTimer: makeVip ? 130 : giveInitialBubble ? 80 + Math.floor(Math.random() * 55) : 0,
         offsetX: (Math.random() - 0.5) * 24,
         offsetY: (Math.random() - 0.5) * 14,
+        lastX: -999,
+        lastY: -999,
       };
     };
 
@@ -1067,7 +1279,8 @@ export function SunlitTownCanvas({
       );
       ctx.fill();
 
-      // Stratified terracotta & sandstone cliff sides
+      // Stratified terracotta & sandstone cliff sides (unique per island!)
+      const islandSpec = ISLANDS[curTown.activeIsland || "sunlit_main"] || ISLANDS.sunlit_main;
       const drawCliff = (side: "left" | "right") => {
         const edgeX = side === "left" ? ox - islandW / 2 : ox + islandW / 2;
         const edgeY = islandTopY + islandH / 2;
@@ -1083,14 +1296,14 @@ export function SunlitTownCanvas({
         ctx.fillStyle = side === "left" ? "#5CA255" : "#4A8B46";
         ctx.fill();
 
-        // Warm clay rock strata
+        // Warm island rock strata
         ctx.beginPath();
         ctx.moveTo(edgeX, edgeY + 7 * z);
         ctx.lineTo(ox, botY + 7 * z);
         ctx.lineTo(ox, botY + earthDepth);
         ctx.lineTo(edgeX, edgeY + earthDepth);
         ctx.closePath();
-        ctx.fillStyle = side === "left" ? "#BD936B" : "#9E7652";
+        ctx.fillStyle = side === "left" ? islandSpec.cliffLeft : islandSpec.cliffRight;
         ctx.fill();
 
         // Subtle darker lower bedrock band
@@ -1263,14 +1476,34 @@ export function SunlitTownCanvas({
           shirt: string;
           hair: string;
           carryingBag: boolean;
+          isVip?: boolean;
           walkPhase: number;
           bubble?: string;
         }[]
       >();
 
+      if (hypeFramesRef.current > 0) hypeFramesRef.current--;
+      const hypeActive = hypeFramesRef.current > 0;
+
+      // Ensure at least 1 gleaming VIP blogger patrols the street periodically
+      if (
+        walkersRef.current.length >= 6 &&
+        !walkersRef.current.some((w) => w.isVip) &&
+        Math.random() < 0.008
+      ) {
+        const candidate = walkersRef.current.find((w) => (w.vipCooldown ?? 0) <= 0);
+        if (candidate) {
+          candidate.isVip = true;
+          candidate.shirt = "#D97706";
+          candidate.bubble = "金冠VIP来探店!";
+          candidate.bubbleTimer = 140;
+        }
+      }
+
       for (const wk of walkersRef.current) {
+        if ((wk.vipCooldown ?? 0) > 0) wk.vipCooldown!--;
         if (speedMult > 0) {
-          wk.t += wk.speed * speedMult;
+          wk.t += wk.speed * speedMult * (hypeActive ? 1.45 : 1.0);
         }
         if (wk.bubbleTimer > 0) {
           wk.bubbleTimer--;
@@ -1301,8 +1534,8 @@ export function SunlitTownCanvas({
 
             if (nearbyShop && nearbyShop.kind) {
               wk.carryingBag = true;
-              // Real-time dynamic per-customer purchase!
-              if (speedMult > 0 && Math.random() < 0.42) {
+              // Real-time dynamic per-customer purchase (boosted during VIP/Bell Rush!)
+              if (speedMult > 0 && Math.random() < (hypeActive ? 0.72 : 0.42)) {
                 const def = TILES[nearbyShop.kind];
                 const variance = 0.78 + Math.random() * 0.44;
                 const priceMult =
@@ -1383,13 +1616,18 @@ export function SunlitTownCanvas({
           (GRID_SIZE - 1) * 2,
           Math.max(0, Math.round(curR + curC))
         );
+        const wx = pos.x + wk.offsetX * z;
+        const wy = pos.y + tileH * 0.56 + wk.offsetY * z;
+        wk.lastX = wx;
+        wk.lastY = wy;
         const arr = walkerBuckets.get(bucket) || [];
         arr.push({
-          x: pos.x + wk.offsetX * z,
-          y: pos.y + tileH * 0.56 + wk.offsetY * z,
+          x: wx,
+          y: wy,
           shirt: wk.shirt,
           hair: wk.hair,
           carryingBag: wk.carryingBag,
+          isVip: wk.isVip,
           walkPhase: t * 10 + wk.offsetX,
           bubble: wk.bubble,
         });
@@ -1576,6 +1814,17 @@ export function SunlitTownCanvas({
         const rowWalkers = walkerBuckets.get(sum);
         if (rowWalkers) {
           for (const w of rowWalkers) {
+            if (w.isVip) {
+              // Pulsing golden VIP aura ring under their feet!
+              const pulse = 0.7 + 0.3 * Math.sin(t * 6);
+              ctx.save();
+              ctx.strokeStyle = `rgba(250, 204, 21, ${0.85 * pulse})`;
+              ctx.lineWidth = 2.2 * z;
+              ctx.beginPath();
+              ctx.ellipse(w.x, w.y + 1 * z, 11 * z, 5.5 * z, 0, 0, Math.PI * 2);
+              ctx.stroke();
+              ctx.restore();
+            }
             drawTownPerson(
               ctx,
               w.x,
@@ -1587,6 +1836,26 @@ export function SunlitTownCanvas({
               z,
               w.bubble
             );
+            if (w.isVip) {
+              // Floating golden crown emblem above VIP blogger (clickable!)
+              const cy = w.y - 24 * z + Math.sin(t * 5) * 2 * z;
+              ctx.save();
+              ctx.fillStyle = "#FACC15";
+              ctx.strokeStyle = "#92400E";
+              ctx.lineWidth = 1.1;
+              ctx.beginPath();
+              ctx.moveTo(w.x - 5.5 * z, cy + 2 * z);
+              ctx.lineTo(w.x - 6.5 * z, cy - 3.5 * z);
+              ctx.lineTo(w.x - 2.2 * z, cy - 0.5 * z);
+              ctx.lineTo(w.x, cy - 5 * z);
+              ctx.lineTo(w.x + 2.2 * z, cy - 0.5 * z);
+              ctx.lineTo(w.x + 6.5 * z, cy - 3.5 * z);
+              ctx.lineTo(w.x + 5.5 * z, cy + 2 * z);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              ctx.restore();
+            }
           }
         }
       }
@@ -1696,8 +1965,140 @@ export function SunlitTownCanvas({
         }
       }
 
-      // 7. Gentle Floating Sakura Petals (always subtle, richer in Sakura theme)
-      const petalCount = curTheme === "sakura" ? 18 : 7;
+      // 6b. Interactive Sky Hot-Air Balloons & Sea Drift Bottles!
+      if (
+        speedMult > 0 &&
+        collectiblesRef.current.length < 2 &&
+        Math.random() < (collectiblesRef.current.length === 0 ? 0.0085 : 0.0022)
+      ) {
+        const spawnBalloon = Math.random() < 0.55;
+        const fromLeft = Math.random() < 0.5;
+        collectibleSeqRef.current += 1;
+        collectiblesRef.current.push({
+          id: collectibleSeqRef.current,
+          kind: spawnBalloon ? "balloon" : "bottle",
+          x: fromLeft ? -36 : width + 36,
+          y: spawnBalloon
+            ? height * (0.17 + Math.random() * 0.14)
+            : height * (0.76 + Math.random() * 0.11),
+          vx: (fromLeft ? 1 : -1) * (spawnBalloon ? 0.55 : 0.35),
+          bobPhase: Math.random() * Math.PI * 2,
+          color: spawnBalloon
+            ? ["#EF4444", "#F59E0B", "#EC4899", "#0EA5E9"][
+                collectibleSeqRef.current % 4
+              ]
+            : "#38BDF8",
+        });
+      }
+
+      const nextCollectibles: MapCollectible[] = [];
+      for (const col of collectiblesRef.current) {
+        if (speedMult > 0) {
+          col.x += col.vx * speedMult;
+          col.bobPhase += 0.045;
+        }
+        if (col.x < -70 || col.x > width + 70) continue;
+        const drawY = col.y + Math.sin(col.bobPhase) * 4.5;
+        const isHovCol =
+          Math.hypot(mousePosRef.current.x - col.x, mousePosRef.current.y - drawY) <=
+          (col.kind === "balloon" ? 30 : 24);
+
+        ctx.save();
+        if (col.kind === "balloon") {
+          // Soft warm halo
+          const halo = ctx.createRadialGradient(col.x, drawY, 4, col.x, drawY, 30);
+          halo.addColorStop(0, "rgba(253, 224, 71, 0.38)");
+          halo.addColorStop(1, "rgba(253, 224, 71, 0)");
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(col.x, drawY, 30, 0, Math.PI * 2);
+          ctx.fill();
+
+          // Balloon canopy
+          ctx.fillStyle = col.color;
+          ctx.beginPath();
+          ctx.arc(col.x, drawY - 4, 16, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = "#FFFBF2";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.ellipse(col.x, drawY - 4, 7.5, 16, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          // Ropes & golden gift basket
+          ctx.strokeStyle = "#78350F";
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(col.x - 5, drawY + 11);
+          ctx.lineTo(col.x - 3.5, drawY + 19);
+          ctx.moveTo(col.x + 5, drawY + 11);
+          ctx.lineTo(col.x + 3.5, drawY + 19);
+          ctx.stroke();
+          ctx.fillStyle = "#F59E0B";
+          ctx.fillRect(col.x - 6, drawY + 18, 12, 8);
+          ctx.strokeStyle = "#FFFBEB";
+          ctx.lineWidth = 1.2;
+          ctx.strokeRect(col.x - 6, drawY + 18, 12, 8);
+
+          // Tiny clickable badge
+          ctx.font = "800 10px ui-sans-serif, system-ui, sans-serif";
+          const lbl = isHovCol ? "点我拆礼盒!" : "礼盒气球";
+          const lw = ctx.measureText(lbl).width + 10;
+          ctx.fillStyle = "rgba(255, 251, 242, 0.94)";
+          ctx.beginPath();
+          ctx.roundRect(col.x - lw / 2, drawY - 33, lw, 16, 8);
+          ctx.fill();
+          ctx.fillStyle = "#B45309";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(lbl, col.x, drawY - 25);
+        } else {
+          // Sea Drift Bottle bobbing on ocean ripples!
+          ctx.strokeStyle = "rgba(255, 255, 255, 0.65)";
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.ellipse(col.x, drawY + 7, 16 + Math.sin(col.bobPhase) * 2, 5, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.translate(col.x, drawY);
+          ctx.rotate(-0.35 + Math.sin(col.bobPhase) * 0.12);
+          ctx.fillStyle = "rgba(186, 230, 253, 0.92)";
+          ctx.strokeStyle = "#0284C7";
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.roundRect(-9, -6, 18, 12, 5);
+          ctx.fill();
+          ctx.stroke();
+          // Cork & golden letter inside
+          ctx.fillStyle = "#D97706";
+          ctx.fillRect(9, -3, 5, 6);
+          ctx.fillStyle = "#FEF08A";
+          ctx.fillRect(-5, -2.5, 9, 5);
+          ctx.restore();
+
+          ctx.save();
+          ctx.font = "800 10px ui-sans-serif, system-ui, sans-serif";
+          const lbl = isHovCol ? "点我拾漂流瓶!" : "漂流瓶";
+          const lw = ctx.measureText(lbl).width + 10;
+          ctx.fillStyle = "rgba(240, 249, 255, 0.94)";
+          ctx.beginPath();
+          ctx.roundRect(col.x - lw / 2, drawY - 25, lw, 16, 8);
+          ctx.fill();
+          ctx.fillStyle = "#0369A1";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(lbl, col.x, drawY - 17);
+        }
+        ctx.restore();
+        nextCollectibles.push(col);
+      }
+      collectiblesRef.current = nextCollectibles;
+
+      // 7. Gentle Floating Sakura Petals (always subtle, richer in Sakura theme / Sakura Onsen Island)
+      const petalCount =
+        curTheme === "sakura" || curTown.activeIsland === "sakura_onsen"
+          ? 22
+          : 7;
       ctx.save();
       for (let i = 0; i < petalCount; i++) {
         const p = petalsRef.current[i];
