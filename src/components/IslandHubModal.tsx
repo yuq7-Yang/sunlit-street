@@ -19,10 +19,10 @@ import {
 import type { TownDTO } from "./types";
 import { sfx } from "@/lib/sfx";
 
-const ISLAND_BANNER_GRADIENT: Record<IslandId, string> = {
-  sunlit_main: "from-[#7DD3FC] via-[#BAE6FD] to-[#86C97D]",
-  sakura_onsen: "from-[#F9A8D4] via-[#FDE68A] to-[#9BD18B]",
-  golden_harbor: "from-[#FB923C] via-[#FDE68A] to-[#9DC06E]",
+const ISLAND_BANNER_IMG: Record<IslandId, string> = {
+  sunlit_main: "./town/bg-sunlit_main.jpg",
+  sakura_onsen: "./town/bg-sakura_onsen.jpg",
+  golden_harbor: "./town/bg-golden_harbor.jpg",
 };
 
 export function IslandHubModal({
@@ -103,9 +103,12 @@ export function IslandHubModal({
                       : "border-[#E5D9C5] bg-[#F7F1E6]/85"
                   }`}
                 >
-                  {/* Visual Island Atmosphere Banner */}
+                  {/* Visual 3D Cinema Island Atmosphere Banner */}
                   <div
-                    className={`relative flex h-24 flex-col justify-between bg-gradient-to-br p-3 ${ISLAND_BANNER_GRADIENT[id]}`}
+                    className="relative flex h-28 flex-col justify-between bg-cover bg-center p-3"
+                    style={{
+                      backgroundImage: `linear-gradient(to bottom, rgba(20,25,38,0.12), rgba(20,25,38,0.48)), url(${ISLAND_BANNER_IMG[id]})`,
+                    }}
                   >
                     <div className="flex items-center justify-between">
                       <span className="rounded-full bg-white/90 px-2.5 py-0.5 text-[10px] font-black text-[#3A2D22] shadow-sm">
@@ -121,17 +124,17 @@ export function IslandHubModal({
                           已开发
                         </span>
                       ) : (
-                        <span className="flex items-center gap-0.5 rounded-full bg-[#3A2D22]/75 px-2 py-0.5 text-[10px] font-bold text-white">
+                        <span className="flex items-center gap-0.5 rounded-full bg-[#241B14]/75 px-2 py-0.5 text-[10px] font-bold text-white">
                           <Lock className="h-2.5 w-2.5" />
                           待开辟
                         </span>
                       )}
                     </div>
                     <div>
-                      <div className="text-sm font-black text-[#2D2218] drop-shadow-[0_1px_0_rgba(255,255,255,0.85)]">
+                      <div className="text-sm font-black text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
                         {summary?.name || spec.name}
                       </div>
-                      <div className="text-[10.5px] font-semibold text-[#3A2D22]/90">
+                      <div className="text-[10.5px] font-semibold text-white/90 drop-shadow-[0_1px_3px_rgba(0,0,0,0.55)]">
                         {spec.subtitle}
                       </div>
                     </div>

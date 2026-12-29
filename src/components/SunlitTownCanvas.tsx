@@ -244,6 +244,7 @@ export function SunlitTownCanvas({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<Partial<Record<TileKind, HTMLImageElement>>>({});
+  const bgImagesRef = useRef<Partial<Record<TownThemeId, HTMLImageElement>>>({});
   const hoveredRef = useRef<number | null>(null);
   const mousePosRef = useRef({ x: -999, y: -999 });
   const panRef = useRef({ x: 0, y: 12 });
@@ -332,7 +333,7 @@ export function SunlitTownCanvas({
     }
   }, [rushWaveTick]);
 
-  // Preload all 9 ornate 3D building PNG sprites once
+  // Preload all 9 ornate 3D building PNG sprites + 3 cinematic 3D film island backdrops once
   useEffect(() => {
     const map: Partial<Record<TileKind, HTMLImageElement>> = {};
     for (const kind of SPRITE_KINDS) {
@@ -343,6 +344,19 @@ export function SunlitTownCanvas({
         spritesRef.current = { ...spritesRef.current, [kind]: img };
       };
     }
+
+    const bgSources: Record<TownThemeId, string> = {
+      daylight: "./town/bg-sunlit_main.jpg",
+      sakura: "./town/bg-sakura_onsen.jpg",
+      sunset: "./town/bg-golden_harbor.jpg",
+    };
+    (Object.keys(bgSources) as TownThemeId[]).forEach((tid) => {
+      const bg = new Image();
+      bg.src = bgSources[tid];
+      bg.onload = () => {
+        bgImagesRef.current = { ...bgImagesRef.current, [tid]: bg };
+      };
+    });
   }, []);
 
   // Detect building upgrades / new builds to trigger a juicy spring-bounce animation!
@@ -1207,55 +1221,125 @@ export function SunlitTownCanvas({
       } = propsRef.current;
       const palette = TOWN_THEMES[curTheme] || TOWN_THEMES.daylight;
 
-      // 1. Coastal Sunlit Sky & Sea Backdrop
-      const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
-      skyGrad.addColorStop(0, palette.skyTop);
-      skyGrad.addColorStop(0.52, palette.skyBottom);
-      skyGrad.addColorStop(
-        1,
-        curTheme === "sunset"
-          ? "#F59E6C"
-          : curTheme === "sakura"
-          ? "#A5D8F3"
-          : "#82C6EC"
-      );
-      ctx.fillStyle = skyGrad;
-      ctx.fillRect(0, 0, width, height);
+      // 1. 3D Animated Film Panoramic Island Backdrop with Smooth Parallax Depth!
+      const bgImg = bgImagesRef.current[curTheme] || bgImagesRef.current.daylight;
+      if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+        const bleed = 1.07 + Math.sin(t * 0.22) * 0.012;
+        const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
+        const viewAspect = width / height;
+        let drawW = width * bleed;
+        let drawH = height * bleed;
+        if (viewAspect > imgAspect) {
+          drawH = drawW / imgAspect;
+        } else {
+          drawW = drawH * imgAspect;
+        }
+        // Subtle 3D camera parallax opposing island pan!
+        const paraX = Math.max(-28, Math.min(28, panRef.current.x * 0.065));
+        const paraY = Math.max(-20, Math.min(20, panRef.current.y * 0.055));
+        const bx = (width - drawW) / 2 + paraX;
+        const by = (height - drawH) / 2 + paraY;
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(bgImg, bx, by, drawW, drawH);
 
-      // Gentle sparkling sunlit sea ripples in lower horizon
-      ctx.save();
-      ctx.strokeStyle =
-        curTheme === "sunset"
-          ? "rgba(255, 245, 214, 0.34)"
-          : "rgba(255, 255, 255, 0.32)";
-      ctx.lineWidth = 1.5;
-      for (let i = 0; i < 14; i++) {
-        const wy = height * 0.58 + (i % 7) * (height * 0.058);
-        const wx =
-          ((i * 190 + t * (10 + (i % 3) * 4)) % (width + 160)) - 80;
-        const wl = 28 + (i % 4) * 14;
-        ctx.beginPath();
-        ctx.moveTo(wx, wy);
-        ctx.lineTo(wx + wl, wy);
-        ctx.stroke();
+        // Volumetric breathing diagonal cinema god-rays across upper sky
+        ctx.save();
+        const rayAlpha = 0.08 + 0.04 * Math.sin(t * 0.7);
+        const rayColor =
+          curTheme === "sunset"
+            ? `rgba(255, 224, 150, ${rayAlpha * 1.35})`
+            : curTheme === "sakura"
+            ? `rgba(255, 228, 240, ${rayAlpha * 1.2})`
+            : `rgba(255, 252, 232, ${rayAlpha * 1.25})`;
+        for (let ri = 0; ri < 3; ri++) {
+          const rx = width * (0.14 + ri * 0.24) + Math.sin(t * 0.28 + ri) * 26;
+          const rGrad = ctx.createLinearGradient(rx, 0, rx + width * 0.22, height * 0.65);
+          rGrad.addColorStop(0, rayColor);
+          rGrad.addColorStop(1, "rgba(255,255,255,0)");
+          ctx.fillStyle = rGrad;
+          ctx.beginPath();
+          ctx.moveTo(rx, 0);
+          ctx.lineTo(rx + width * 0.09, 0);
+          ctx.lineTo(rx + width * 0.34, height * 0.68);
+          ctx.lineTo(rx + width * 0.14, height * 0.68);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Twinkling 3D ocean surface specular glints
+        ctx.save();
+        for (let gi = 0; gi < 26; gi++) {
+          const gx = ((gi * 137.5 + t * 5) % width);
+          const gy = height * 0.56 + ((gi * 53.7) % (height * 0.42));
+          const tw = Math.max(0, Math.sin(t * 3.1 + gi * 1.9));
+          if (tw < 0.35) continue;
+          ctx.fillStyle =
+            curTheme === "sunset"
+              ? `rgba(255, 244, 196, ${tw * 0.78})`
+              : curTheme === "sakura"
+              ? `rgba(255, 240, 248, ${tw * 0.72})`
+              : `rgba(255, 255, 255, ${tw * 0.75})`;
+          ctx.beginPath();
+          ctx.ellipse(gx, gy, (2.2 + tw * 3.2), 1.0, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+
+        // Soft filmic edge vignette for theater depth
+        const vig = ctx.createRadialGradient(
+          width * 0.5,
+          height * 0.5,
+          Math.min(width, height) * 0.36,
+          width * 0.5,
+          height * 0.5,
+          Math.max(width, height) * 0.74
+        );
+        vig.addColorStop(0, "rgba(0, 0, 0, 0)");
+        vig.addColorStop(
+          1,
+          curTheme === "sunset"
+            ? "rgba(48, 22, 12, 0.22)"
+            : curTheme === "sakura"
+            ? "rgba(56, 28, 48, 0.14)"
+            : "rgba(12, 42, 68, 0.16)"
+        );
+        ctx.fillStyle = vig;
+        ctx.fillRect(0, 0, width, height);
+      } else {
+        // Fallback sunlit gradient before image loads
+        const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
+        skyGrad.addColorStop(0, palette.skyTop);
+        skyGrad.addColorStop(0.52, palette.skyBottom);
+        skyGrad.addColorStop(
+          1,
+          curTheme === "sunset"
+            ? "#F59E6C"
+            : curTheme === "sakura"
+            ? "#A5D8F3"
+            : "#82C6EC"
+        );
+        ctx.fillStyle = skyGrad;
+        ctx.fillRect(0, 0, width, height);
       }
-      ctx.restore();
 
-      // Soft illustration clouds
+      // Subtle animated sea-breeze drifting wisps (keep clouds lightweight so 3D film clouds shine!)
+      ctx.save();
       ctx.fillStyle =
         curTheme === "sunset"
-          ? "rgba(255, 240, 218, 0.62)"
-          : "rgba(255, 255, 255, 0.68)";
+          ? "rgba(255, 232, 198, 0.22)"
+          : "rgba(255, 255, 255, 0.22)";
       for (const cl of clouds) {
         cl.x += cl.speed;
         if (cl.x > width + 180) cl.x = -160;
-        const r = 24 * cl.scale;
+        const r = 20 * cl.scale;
         ctx.beginPath();
         ctx.arc(cl.x, cl.y, r, 0, Math.PI * 2);
-        ctx.arc(cl.x + r * 0.9, cl.y - r * 0.25, r * 0.85, 0, Math.PI * 2);
-        ctx.arc(cl.x + r * 1.7, cl.y + r * 0.08, r * 0.7, 0, Math.PI * 2);
+        ctx.arc(cl.x + r * 0.9, cl.y - r * 0.2, r * 0.8, 0, Math.PI * 2);
         ctx.fill();
       }
+      ctx.restore();
 
       const { tileW, tileH, ox, oy, z } = getLayout();
       const rimPadW = 46 * z;
@@ -1265,14 +1349,25 @@ export function SunlitTownCanvas({
       const islandTopY = oy - rimPadH * 0.5;
       const earthDepth = 30 * z;
 
-      // Soft ambient water shadow beneath floating diorama island
-      ctx.fillStyle = "rgba(24, 62, 102, 0.18)";
+      // Rich 3D cinema ambient shadow cast by floating diorama island onto the ocean below
+      const shadowGrad = ctx.createRadialGradient(
+        ox,
+        islandTopY + islandH * 0.62 + earthDepth + 24 * z,
+        islandW * 0.1,
+        ox,
+        islandTopY + islandH * 0.62 + earthDepth + 24 * z,
+        islandW * 0.54
+      );
+      shadowGrad.addColorStop(0, "rgba(12, 32, 58, 0.34)");
+      shadowGrad.addColorStop(0.68, "rgba(12, 32, 58, 0.16)");
+      shadowGrad.addColorStop(1, "rgba(12, 32, 58, 0)");
+      ctx.fillStyle = shadowGrad;
       ctx.beginPath();
       ctx.ellipse(
         ox,
-        islandTopY + islandH * 0.6 + earthDepth + 24 * z,
-        islandW * 0.49,
-        islandH * 0.35,
+        islandTopY + islandH * 0.62 + earthDepth + 24 * z,
+        islandW * 0.54,
+        islandH * 0.38,
         0,
         0,
         Math.PI * 2

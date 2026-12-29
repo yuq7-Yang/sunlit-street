@@ -506,25 +506,25 @@ export function GameWorkspace({
         showShopHud={showShopHud}
       />
 
-      {/* SINGLE SCULPTED COLLAPSIBLE GAME TOP BAR */}
+      {/* BORDERLESS FLOATING COLLAPSIBLE GAME TOP BAR */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-20 p-3">
         <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
           {!topCollapsed ? (
             <div className="flex flex-col items-center">
-              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-3.5 py-2 shadow-[0_8px_24px_rgba(45,35,24,0.14),0_2px_0_rgba(142,117,89,0.45)] backdrop-blur-md">
+              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFFBF2]/72 px-4 py-2 shadow-[0_8px_28px_rgba(24,20,16,0.14)] backdrop-blur-md">
             {/* Left: Street Identity & Core Economy */}
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <div className="flex items-center gap-2 border-r border-[#E2D4BC] pr-3">
-                <span className="text-[15px] font-black tracking-tight text-[#3A2D22]">
+              <div className="flex items-center gap-2 pr-2">
+                <span className="text-[15px] font-black tracking-tight text-[#2D2218]">
                   {town.name}
                 </span>
-                <span className="rounded-md bg-[#E8F3E4] px-2 py-0.5 text-[11px] font-bold text-[#2F6A3B]">
+                <span className="text-[11px] font-extrabold text-[#216635]">
                   {town.analysis.townRank.title}
                 </span>
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[15px] font-black tabular-nums text-[#2A7B4F]">
+                <span className="font-mono text-[15px] font-black tabular-nums text-[#1E6B40]">
                   ¥{displayCash.toLocaleString()}
                 </span>
                 {town.cash < 500 && (
@@ -536,7 +536,7 @@ export function GameWorkspace({
                         { cellIndex: -1, text: "周转借款 +¥2000", color: "#34D399" }
                       )
                     }
-                    className="rounded-md border border-rose-300 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-100"
+                    className="px-1.5 py-0.5 text-[11px] font-extrabold text-rose-700 transition hover:scale-105"
                   >
                     周转借款
                   </button>
@@ -548,109 +548,101 @@ export function GameWorkspace({
                 <span className="font-mono tabular-nums">{town.reputation}</span>
               </div>
 
-              <div className="hidden h-3.5 w-px bg-[#E2D4BC] md:block" />
-
-              <div className="flex items-center gap-2 text-[#5B4D40]">
+              <div className="flex items-center gap-2 text-[#4A3B2F]">
                 <span className="font-bold">第 {town.day} 天</span>
-                <span className="rounded-md bg-[#F3E9D8] px-2 py-0.5 text-[11px] font-semibold text-[#5E4A36]">
+                <span className="text-[11px] font-bold text-[#6E5338]">
                   {weatherDef.name}
                 </span>
               </div>
 
-              <div className="hidden items-center gap-2.5 text-[11px] text-[#6A5A4A] lg:flex">
-                <span className="flex items-center gap-1">
-                  <Users className="h-3.5 w-3.5 text-[#4B779E]" />
+              <div className="hidden items-center gap-2.5 text-[11px] text-[#5B4D40] lg:flex">
+                <span className="flex items-center gap-1 font-semibold">
+                  <Users className="h-3.5 w-3.5 text-[#2E6996]" />
                   {town.analysis.totalVisitors}人
                 </span>
-                <span className="font-mono font-bold tabular-nums text-[#2A7B4F]">
+                <span className="font-mono font-bold tabular-nums text-[#1E6B40]">
                   日净
                   {town.analysis.totalExpectedProfit >= 0
                     ? `+¥${town.analysis.totalExpectedProfit}`
                     : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
                 </span>
-                <span className="font-mono text-[#7D6D5E]">
+                <span className="font-mono font-semibold text-[#6E5E4F]">
                   资产¥{Math.round(town.netWorth).toLocaleString()}
                 </span>
               </div>
             </div>
 
-            {/* Right: Credits, Speed, Settle Day & Utilities */}
-            <div className="flex items-center gap-1.5">
+            {/* Right: Borderless Icon + Text Actions */}
+            <div className="flex items-center gap-2">
               <button
                 onClick={() => {
                   sfx.click();
                   setDrawer("store");
                 }}
-                className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50/90 px-2.5 py-1.5 font-mono text-xs font-bold text-amber-900 transition hover:bg-amber-100"
+                className="flex items-center gap-1 px-1.5 py-1 font-mono text-xs font-black text-amber-800 transition hover:scale-105"
               >
-                <Ticket className="h-3.5 w-3.5 text-amber-600" />
+                <Ticket className="h-4 w-4 text-amber-600" />
                 <span>{user.credits}</span>
               </button>
 
-              <div className="hidden items-center rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-0.5 sm:flex">
+              <div className="hidden items-center gap-0.5 sm:flex">
                 <button
                   onClick={() => setSimSpeed(0)}
                   title="暂停行人"
-                  className={`rounded-lg px-1.5 py-1 text-xs ${
-                    simSpeed === 0
-                      ? "bg-[#4A392B] text-white"
-                      : "text-[#6E5E4F] hover:bg-[#EAE0CE]"
+                  className={`rounded-lg p-1.5 transition hover:scale-110 ${
+                    simSpeed === 0 ? "text-[#B8453B]" : "text-[#5B4D40]"
                   }`}
                 >
-                  <Pause className="h-3 w-3" />
+                  <Pause className="h-3.5 w-3.5" />
                 </button>
                 <button
                   onClick={() => setSimSpeed(1)}
-                  className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold ${
-                    simSpeed === 1
-                      ? "bg-[#4A392B] text-white"
-                      : "text-[#6E5E4F] hover:bg-[#EAE0CE]"
+                  className={`px-1.5 py-1 font-mono text-xs font-black transition hover:scale-110 ${
+                    simSpeed === 1 ? "text-[#C25134] underline underline-offset-4" : "text-[#6E5E4F]"
                   }`}
                 >
                   1×
                 </button>
                 <button
                   onClick={() => setSimSpeed(2)}
-                  className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold ${
-                    simSpeed === 2
-                      ? "bg-[#4A392B] text-white"
-                      : "text-[#6E5E4F] hover:bg-[#EAE0CE]"
+                  className={`px-1.5 py-1 font-mono text-xs font-black transition hover:scale-110 ${
+                    simSpeed === 2 ? "text-[#C25134] underline underline-offset-4" : "text-[#6E5E4F]"
                   }`}
                 >
                   2×
                 </button>
               </div>
 
-              <div className="hidden items-center rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-0.5 lg:flex">
+              <div className="hidden items-center gap-0.5 lg:flex">
                 <button
                   onClick={() =>
                     setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))
                   }
                   title="缩小"
-                  className="rounded-lg p-1 text-[#6E5E4F] hover:bg-[#EAE0CE]"
+                  className="p-1.5 text-[#5B4D40] transition hover:scale-110 hover:text-[#2D2218]"
                 >
-                  <ZoomOut className="h-3.5 w-3.5" />
+                  <ZoomOut className="h-4 w-4" />
                 </button>
                 <button
                   onClick={() =>
                     setZoom((z) => Math.min(1.65, Number((z + 0.15).toFixed(2))))
                   }
                   title="放大"
-                  className="rounded-lg p-1 text-[#6E5E4F] hover:bg-[#EAE0CE]"
+                  className="p-1.5 text-[#5B4D40] transition hover:scale-110 hover:text-[#2D2218]"
                 >
-                  <ZoomIn className="h-3.5 w-3.5" />
+                  <ZoomIn className="h-4 w-4" />
                 </button>
               </div>
 
               <button
                 disabled={busy || Boolean(town.activeEvent)}
                 onClick={() => dispatchAction({ action: "settle_day" })}
-                className="flex items-center gap-1.5 rounded-xl border border-[#9E4530] bg-gradient-to-b from-[#E5795D] to-[#CC593E] px-3.5 py-1.5 text-xs font-black text-white shadow-[0_2px_0_#9E4530] transition hover:brightness-105 active:translate-y-0.5 disabled:opacity-45"
+                className="flex items-center gap-1 px-2 py-1 text-xs font-black text-[#C44528] transition hover:scale-105 active:scale-95 disabled:opacity-45"
               >
                 {town.festivalActive ? (
-                  <FastForward className="h-3.5 w-3.5" />
+                  <FastForward className="h-4 w-4 text-[#D95334]" />
                 ) : (
-                  <Play className="h-3.5 w-3.5 fill-white" />
+                  <Play className="h-4 w-4 fill-[#D95334] text-[#D95334]" />
                 )}
                 {town.festivalActive ? "烟花祭结算" : "营业结算"}
               </button>
@@ -661,16 +653,14 @@ export function GameWorkspace({
                   setShowShopHud((v) => !v);
                 }}
                 title={showShopHud ? "隐藏地图店况标签" : "显示地图店况标签"}
-                className={`flex items-center gap-1 rounded-xl border px-2 py-1.5 text-xs font-bold ${
-                  showShopHud
-                    ? "border-[#8AC497] bg-[#EAF7ED] text-[#246334]"
-                    : "border-[#DFD1BA] bg-[#F6EFE2] text-[#7D6D5E]"
+                className={`flex items-center gap-1 px-1.5 py-1 text-xs font-bold transition hover:scale-105 ${
+                  showShopHud ? "text-[#1F6B35]" : "text-[#7D6D5E]"
                 }`}
               >
                 {showShopHud ? (
-                  <Eye className="h-3.5 w-3.5" />
+                  <Eye className="h-4 w-4" />
                 ) : (
-                  <EyeOff className="h-3.5 w-3.5" />
+                  <EyeOff className="h-4 w-4" />
                 )}
                 <span className="hidden xl:inline">店况</span>
               </button>
@@ -682,19 +672,19 @@ export function GameWorkspace({
                   setTutorialOpen((v) => !v);
                 }}
                 title="掌柜新手教程"
-                className="flex items-center gap-1 rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] px-2 py-1.5 text-xs font-bold text-[#5B4D40] hover:bg-[#EAE0CE]"
+                className="flex items-center gap-1 px-1.5 py-1 text-xs font-bold text-[#4A3B2F] transition hover:scale-105"
               >
-                <HelpCircle className="h-3.5 w-3.5 text-[#9C6514]" />
+                <HelpCircle className="h-4 w-4 text-[#9C6514]" />
                 <span className="hidden lg:inline">教程</span>
               </button>
 
               <button
                 onClick={toggleMute}
                 title={muted ? "开启声音" : "静音"}
-                className="rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-1.5 text-[#5B4D40] hover:bg-[#EAE0CE]"
+                className="p-1.5 text-[#4A3B2F] transition hover:scale-110"
               >
                 {muted ? (
-                  <VolumeX className="h-4 w-4 text-[#A49686]" />
+                  <VolumeX className="h-4 w-4 text-[#9C8D7E]" />
                 ) : (
                   <Volume2 className="h-4 w-4" />
                 )}
@@ -706,7 +696,7 @@ export function GameWorkspace({
                   setDrawer("account");
                 }}
                 title={user.username}
-                className="flex items-center gap-1 rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] px-2.5 py-1.5 text-xs font-semibold text-[#4A392B] hover:bg-[#EAE0CE]"
+                className="flex items-center gap-1 px-1.5 py-1 text-xs font-bold text-[#3A2D22] transition hover:scale-105"
               >
                 <UserCircle2 className="h-4 w-4 text-[#9C6514]" />
                 <span className="hidden md:inline">{user.username}</span>
@@ -721,9 +711,9 @@ export function GameWorkspace({
                   setTopCollapsed(true);
                 }}
                 title="收起顶栏"
-                className="pointer-events-auto -mt-px flex items-center gap-1 rounded-b-xl border border-t-0 border-[#8E7559]/55 bg-[#FFFBF2]/92 px-3 py-0.5 text-[10px] font-bold text-[#6E5E4F] shadow-sm backdrop-blur-md transition hover:bg-[#FAF1DF] hover:text-[#3A2D22]"
+                className="pointer-events-auto mt-1 flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-black text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.95)] transition hover:scale-105"
               >
-                <ChevronUp className="h-3 w-3" />
+                <ChevronUp className="h-3.5 w-3.5" />
                 收起顶栏
               </button>
             </div>
@@ -736,20 +726,20 @@ export function GameWorkspace({
                   setTopCollapsed(false);
                 }}
                 title="展开顶栏"
-                className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#8E7559]/65 bg-[#FFFBF2]/92 px-3.5 py-1 text-xs font-bold text-[#3A2D22] shadow-md backdrop-blur-md transition hover:bg-[#FFFDF8]"
+                className="pointer-events-auto flex items-center gap-2 rounded-full bg-[#FFFBF2]/75 px-3.5 py-1 text-xs font-bold text-[#2D2218] shadow-sm backdrop-blur-md transition hover:scale-105"
               >
-                <span className="font-mono font-black text-[#2A7B4F]">
+                <span className="font-mono font-black text-[#1E6B40]">
                   ¥{displayCash.toLocaleString()}
                 </span>
-                <span className="text-[#C8B89D]">·</span>
-                <span className="font-mono text-[11px] font-bold text-[#2A7B4F]">
+                <span className="text-[#9E8B74]">·</span>
+                <span className="font-mono text-[11px] font-bold text-[#1E6B40]">
                   日净
                   {town.analysis.totalExpectedProfit >= 0
                     ? `+¥${town.analysis.totalExpectedProfit}`
                     : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
                 </span>
-                <span className="text-[#C8B89D]">·</span>
-                <span className="text-[11px] text-[#5B4D40]">
+                <span className="text-[#9E8B74]">·</span>
+                <span className="text-[11px] text-[#4A3B2F]">
                   第{town.day}天
                 </span>
                 <ChevronDown className="h-3.5 w-3.5 text-[#9C6514]" />
@@ -831,17 +821,17 @@ export function GameWorkspace({
         onClose={closeTutorial}
       />
 
-      {/* LEFT-EDGE COMPACT WOODEN SIDEBAR */}
-      <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2">
+      {/* LEFT-EDGE BORDERLESS FLOATING ICON + TEXT SIDEBAR */}
+      <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3">
         <button
           onClick={() => {
             sfx.click();
             setDrawer("islands");
           }}
-          className="relative flex flex-col items-center gap-1 rounded-2xl border border-sky-400/80 bg-[#F0F9FF]/94 px-2.5 py-2.5 text-[#0369A1] shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition hover:-translate-y-0.5"
+          className="group flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#0369A1] transition hover:scale-110 active:scale-95"
         >
-          <Compass className="h-4 w-4 text-[#0284C7]" />
-          <span className="text-[10px] font-black">
+          <Compass className="h-5 w-5 text-[#0284C7] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
             群岛 {town.islands.filter((i) => i.unlocked).length}/3
           </span>
         </button>
@@ -850,18 +840,18 @@ export function GameWorkspace({
           disabled={bellCooldown > 0}
           onClick={handleRingBell}
           title="摇响招财铃，召唤一波游客热购！"
-          className={`flex flex-col items-center gap-1 rounded-2xl border px-2.5 py-2.5 shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition ${
+          className={`flex flex-col items-center gap-0.5 px-1.5 py-1 transition ${
             bellCooldown > 0
-              ? "border-[#DFD1BA] bg-[#F6EFE2]/90 text-[#8C7D6E]"
-              : "border-amber-400 bg-amber-50/95 text-amber-900 hover:-translate-y-0.5"
+              ? "text-[#7D6D5E] opacity-75"
+              : "text-[#B45309] hover:scale-110 active:scale-95"
           }`}
         >
           <BellRing
-            className={`h-4 w-4 ${
-              bellCooldown > 0 ? "text-[#A49686]" : "text-amber-600"
+            className={`h-5 w-5 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${
+              bellCooldown > 0 ? "text-[#9C8D7E]" : "text-amber-600"
             }`}
           />
-          <span className="text-[10px] font-black">
+          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
             {bellCooldown > 0 ? `${bellCooldown}s` : "摇铃"}
           </span>
         </button>
@@ -871,10 +861,12 @@ export function GameWorkspace({
             sfx.click();
             setDrawer("shops");
           }}
-          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2.5 text-[#3A2D22] shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition hover:-translate-y-0.5"
+          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
         >
-          <Building2 className="h-4 w-4 text-[#3C6E96]" />
-          <span className="text-[10px] font-bold">店铺账</span>
+          <Building2 className="h-5 w-5 text-[#2563EB] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+            店铺账
+          </span>
         </button>
 
         <button
@@ -882,10 +874,12 @@ export function GameWorkspace({
             sfx.click();
             setDrawer("store");
           }}
-          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2.5 text-[#3A2D22] shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition hover:-translate-y-0.5"
+          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
         >
-          <Store className="h-4 w-4 text-[#B87324]" />
-          <span className="text-[10px] font-bold">庆典店</span>
+          <Store className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+            庆典店
+          </span>
         </button>
 
         {nextLandTier && (
@@ -894,10 +888,12 @@ export function GameWorkspace({
               sfx.click();
               setDrawer("expand");
             }}
-            className="flex flex-col items-center gap-1 rounded-2xl border border-[#5B9866]/70 bg-[#EFF9EE]/94 px-2.5 py-2.5 text-[#235430] shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition hover:-translate-y-0.5"
+            className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#166534] transition hover:scale-110 active:scale-95"
           >
-            <Plus className="h-4 w-4 text-[#2F7A44]" />
-            <span className="text-[10px] font-bold">扩地块</span>
+            <Plus className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+            <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+              扩地块
+            </span>
           </button>
         )}
 
@@ -906,10 +902,12 @@ export function GameWorkspace({
             sfx.click();
             setDrawer("leaderboard");
           }}
-          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2.5 text-[#3A2D22] shadow-[0_6px_16px_rgba(45,35,24,0.12)] backdrop-blur-md transition hover:-translate-y-0.5"
+          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
         >
-          <Award className="h-4 w-4 text-[#2F7A44]" />
-          <span className="text-[10px] font-bold">名街榜</span>
+          <Award className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+            名街榜
+          </span>
         </button>
       </aside>
 
@@ -1322,12 +1320,12 @@ export function GameWorkspace({
                 setDockCollapsed(true);
               }}
               title="收起建筑栏"
-              className="pointer-events-auto -mb-px flex items-center gap-1 rounded-t-xl border border-b-0 border-[#8E7559]/55 bg-[#FFFBF2]/92 px-3 py-0.5 text-[10px] font-bold text-[#6E5E4F] shadow-sm backdrop-blur-md transition hover:bg-[#FAF1DF] hover:text-[#3A2D22]"
+              className="pointer-events-auto mb-1 flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-black text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.95)] transition hover:scale-105"
             >
-              <ChevronDown className="h-3 w-3" />
+              <ChevronDown className="h-3.5 w-3.5" />
               收起建筑栏
             </button>
-            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#8E7559]/65 bg-[#FFFBF2]/92 p-2 shadow-[0_10px_28px_rgba(45,35,24,0.16),0_2px_0_rgba(142,117,89,0.4)] backdrop-blur-md">
+            <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-2xl bg-[#FFFBF2]/68 px-3 py-1.5 shadow-[0_10px_28px_rgba(24,20,16,0.14)] backdrop-blur-md">
               {dockKinds.map((kind) => {
                 const def = TILES[kind];
                 const isArmed = armedKind === kind;
@@ -1343,21 +1341,21 @@ export function GameWorkspace({
                       setMovingFromCell(null);
                       setArmedKind(isArmed ? null : kind);
                     }}
-                    className={`flex w-[76px] shrink-0 flex-col items-center rounded-xl border p-1.5 transition-all md:w-[86px] ${
+                    className={`flex w-[74px] shrink-0 flex-col items-center p-1 transition-all md:w-[82px] ${
                       isArmed
-                        ? "border-[#A66B14] bg-[#FCECC8] -translate-y-1.5 shadow-[0_4px_10px_rgba(166,107,20,0.22)]"
+                        ? "-translate-y-2 scale-105 drop-shadow-[0_6px_12px_rgba(217,119,6,0.45)]"
                         : affordable
-                        ? "border-[#E5D7BF] bg-[#FAF3E6]/90 hover:border-[#9E8262] hover:bg-[#FFFDF8] hover:-translate-y-0.5"
-                        : "border-[#E8DEC9] bg-[#F3ECE0] opacity-55"
+                        ? "hover:-translate-y-1 hover:scale-105"
+                        : "opacity-50"
                     }`}
                   >
-                    <TownThumbIcon kind={kind} size={48} />
-                    <span className="mt-0.5 truncate text-[11px] font-bold text-[#3A2D22]">
+                    <TownThumbIcon kind={kind} size={50} />
+                    <span className="mt-0.5 truncate text-[11px] font-black text-[#2D2218]">
                       {def.shortName}
                     </span>
                     <span
-                      className={`font-mono text-[10px] font-bold ${
-                        affordable ? "text-[#2A7B4F]" : "text-[#B8453B]"
+                      className={`font-mono text-[10px] font-extrabold ${
+                        affordable ? "text-[#1E6B40]" : "text-[#B8453B]"
                       }`}
                     >
                       {def.buildCost > 0 ? `¥${def.buildCost}` : "地标"}
@@ -1375,9 +1373,9 @@ export function GameWorkspace({
               setDockCollapsed(false);
             }}
             title="展开建筑栏"
-            className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-[#8E7559]/65 bg-[#FFFBF2]/92 px-4 py-1.5 text-xs font-black text-[#3A2D22] shadow-md backdrop-blur-md transition hover:bg-[#FFFDF8]"
+            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 text-xs font-black text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)] transition hover:scale-105"
           >
-            <ChevronUp className="h-3.5 w-3.5 text-[#9C6514]" />
+            <ChevronUp className="h-4 w-4 text-[#9C6514]" />
             展开建筑栏
           </button>
         )}

@@ -630,24 +630,24 @@ export function H5GameApp() {
         showShopHud={showShopHud}
       />
 
-      {/* COLLAPSIBLE TOP BAR WITH SAFE-AREA SUPPORT */}
+      {/* BORDERLESS COLLAPSIBLE TOP BAR WITH SAFE-AREA SUPPORT */}
       <header className="h5-safe-top pointer-events-none fixed inset-x-0 top-0 z-20">
         <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
           {!topCollapsed ? (
             <div className="flex flex-col items-center">
-              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-3 py-1.5 shadow-[0_8px_22px_rgba(45,35,24,0.14),0_2px_0_rgba(142,117,89,0.4)] backdrop-blur-md">
+              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFFBF2]/72 px-3.5 py-1.5 shadow-[0_8px_24px_rgba(24,20,16,0.14)] backdrop-blur-md">
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              <div className="flex items-center gap-1.5 border-r border-[#E2D4BC] pr-2.5">
-                <span className="text-sm font-black tracking-tight text-[#3A2D22]">
+              <div className="flex items-center gap-1.5 pr-2">
+                <span className="text-sm font-black tracking-tight text-[#2D2218]">
                   {town.name}
                 </span>
-                <span className="rounded-md bg-[#E8F3E4] px-1.5 py-0.5 text-[10px] font-bold text-[#2F6A3B]">
+                <span className="text-[10px] font-extrabold text-[#216635]">
                   {town.analysis.townRank.title}
                 </span>
               </div>
 
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-sm font-black tabular-nums text-[#2A7B4F]">
+                <span className="font-mono text-sm font-black tabular-nums text-[#1E6B40]">
                   ¥{town.cash.toLocaleString()}
                 </span>
                 {town.cash < 500 && (
@@ -658,7 +658,7 @@ export function H5GameApp() {
                         { cellIndex: -1, text: "周转借款 +¥2000", color: "#34D399" }
                       )
                     }
-                    className="rounded-md border border-rose-300 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700"
+                    className="px-1.5 py-0.5 text-[10px] font-extrabold text-rose-700"
                   >
                     周转借款
                   </button>
@@ -670,19 +670,19 @@ export function H5GameApp() {
                 <span className="font-mono tabular-nums">{town.reputation}</span>
               </div>
 
-              <div className="flex items-center gap-1.5 text-[#5B4D40]">
+              <div className="flex items-center gap-1.5 text-[#4A3B2F]">
                 <span className="font-bold">第{town.day}天</span>
-                <span className="rounded-md bg-[#F3E9D8] px-1.5 py-0.5 text-[10px] font-semibold text-[#5E4A36]">
+                <span className="text-[10px] font-bold text-[#6E5338]">
                   {weatherDef.name}
                 </span>
               </div>
 
-              <div className="hidden items-center gap-2 text-[11px] text-[#6A5A4A] lg:flex">
-                <span className="flex items-center gap-1">
-                  <Users className="h-3.5 w-3.5 text-[#4B779E]" />
+              <div className="hidden items-center gap-2 text-[11px] text-[#5B4D40] lg:flex">
+                <span className="flex items-center gap-1 font-semibold">
+                  <Users className="h-3.5 w-3.5 text-[#2E6996]" />
                   {town.analysis.totalVisitors}人
                 </span>
-                <span className="font-mono font-bold tabular-nums text-[#2A7B4F]">
+                <span className="font-mono font-bold tabular-nums text-[#1E6B40]">
                   预估
                   {town.analysis.totalExpectedProfit >= 0
                     ? `+¥${town.analysis.totalExpectedProfit}`
@@ -697,67 +697,67 @@ export function H5GameApp() {
                   sfx.click();
                   setDrawer("festival");
                 }}
-                className="flex items-center gap-1 rounded-xl border border-amber-300 bg-amber-50/90 px-2 py-1 font-mono text-xs font-bold text-amber-900"
+                className="flex items-center gap-1 px-1.5 py-1 font-mono text-xs font-black text-amber-800 transition hover:scale-105"
               >
-                <Ticket className="h-3.5 w-3.5 text-amber-600" />
+                <Ticket className="h-4 w-4 text-amber-600" />
                 <span>{save.festivalTokens}</span>
               </button>
 
-              <div className="hidden items-center rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-0.5 sm:flex">
+              <div className="hidden items-center gap-0.5 sm:flex">
                 <button
                   onClick={() => setSimSpeed(0)}
-                  className={`rounded-lg px-1.5 py-1 text-xs ${
-                    simSpeed === 0 ? "bg-[#4A392B] text-white" : "text-[#6E5E4F]"
+                  className={`p-1 text-xs ${
+                    simSpeed === 0 ? "text-[#B8453B]" : "text-[#5B4D40]"
                   }`}
                 >
-                  <Pause className="h-3 w-3" />
+                  <Pause className="h-3.5 w-3.5" />
                 </button>
                 <button
                   onClick={() => setSimSpeed(1)}
-                  className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold ${
-                    simSpeed === 1 ? "bg-[#4A392B] text-white" : "text-[#6E5E4F]"
+                  className={`px-1.5 py-0.5 font-mono text-xs font-black ${
+                    simSpeed === 1 ? "text-[#C25134] underline underline-offset-4" : "text-[#6E5E4F]"
                   }`}
                 >
                   1×
                 </button>
                 <button
                   onClick={() => setSimSpeed(2)}
-                  className={`rounded-lg px-2 py-0.5 font-mono text-[11px] font-bold ${
-                    simSpeed === 2 ? "bg-[#4A392B] text-white" : "text-[#6E5E4F]"
+                  className={`px-1.5 py-0.5 font-mono text-xs font-black ${
+                    simSpeed === 2 ? "text-[#C25134] underline underline-offset-4" : "text-[#6E5E4F]"
                   }`}
                 >
                   2×
                 </button>
               </div>
 
-              <div className="hidden items-center rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-0.5 md:flex">
+              <div className="hidden items-center gap-0.5 md:flex">
                 <button
                   onClick={() =>
                     setZoom((z) => Math.max(0.6, Number((z - 0.15).toFixed(2))))
                   }
-                  className="rounded-lg p-1 text-[#6E5E4F]"
+                  className="p-1 text-[#5B4D40]"
                 >
-                  <ZoomOut className="h-3.5 w-3.5" />
+                  <ZoomOut className="h-4 w-4" />
                 </button>
                 <button
                   onClick={() =>
                     setZoom((z) => Math.min(1.6, Number((z + 0.15).toFixed(2))))
                   }
-                  className="rounded-lg p-1 text-[#6E5E4F]"
+                  className="p-1 text-[#5B4D40]"
                 >
-                  <ZoomIn className="h-3.5 w-3.5" />
+                  <ZoomIn className="h-4 w-4" />
                 </button>
               </div>
 
               <button
                 disabled={Boolean(town.activeEvent)}
                 onClick={() => runAction({ action: "settle_day" })}
-                className="flex items-center gap-1 rounded-xl border border-[#9E4530] bg-gradient-to-b from-[#E5795D] to-[#CC593E] px-3 py-1.5 text-xs font-black text-white shadow-[0_2px_0_#9E4530] active:translate-y-0.5 disabled:opacity-45"
+                className="flex items-center gap-1 px-2 py-1 text-xs font-black text-[#C44528] transition hover:scale-105 active:scale-95 disabled:opacity-45"
               >
                 {town.festivalActive ? (
-                  <FastForward className="h-3.5 w-3.5" />
+                  <FastForward className="h-4 w-4 text-[#D95334]" />
                 ) : (
-                  <Play className="h-3.5 w-3.5 fill-white" />
+                  <Play className="h-4 w-4 fill-[#D95334] text-[#D95334]" />
                 )}
                 {town.festivalActive ? "烟花结算" : "营业结算"}
               </button>
@@ -768,16 +768,14 @@ export function H5GameApp() {
                   setShowShopHud((v) => !v);
                 }}
                 title={showShopHud ? "隐藏地图店况" : "显示地图店况"}
-                className={`flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-bold ${
-                  showShopHud
-                    ? "border-[#8AC497] bg-[#EAF7ED] text-[#246334]"
-                    : "border-[#DFD1BA] bg-[#F6EFE2] text-[#7D6D5E]"
+                className={`flex items-center gap-1 px-1.5 py-1 text-xs font-bold ${
+                  showShopHud ? "text-[#1F6B35]" : "text-[#7D6D5E]"
                 }`}
               >
                 {showShopHud ? (
-                  <Eye className="h-3.5 w-3.5" />
+                  <Eye className="h-4 w-4" />
                 ) : (
-                  <EyeOff className="h-3.5 w-3.5" />
+                  <EyeOff className="h-4 w-4" />
                 )}
                 <span className="hidden md:inline">店况</span>
               </button>
@@ -789,9 +787,9 @@ export function H5GameApp() {
                   setTutorialOpen((v) => !v);
                 }}
                 title="掌柜新手教程"
-                className="flex items-center gap-1 rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] px-2 py-1 text-xs font-bold text-[#5B4D40]"
+                className="flex items-center gap-1 px-1.5 py-1 text-xs font-bold text-[#4A3B2F]"
               >
-                <HelpCircle className="h-3.5 w-3.5 text-[#9C6514]" />
+                <HelpCircle className="h-4 w-4 text-[#9C6514]" />
                 <span className="hidden sm:inline">教程</span>
               </button>
 
@@ -802,10 +800,10 @@ export function H5GameApp() {
                   setMuted(next);
                   if (!next) sfx.click();
                 }}
-                className="rounded-xl border border-[#DFD1BA] bg-[#F6EFE2] p-1.5 text-[#5B4D40]"
+                className="p-1 text-[#4A3B2F]"
               >
                 {muted ? (
-                  <VolumeX className="h-4 w-4 text-[#A49686]" />
+                  <VolumeX className="h-4 w-4 text-[#9C8D7E]" />
                 ) : (
                   <Volume2 className="h-4 w-4" />
                 )}
@@ -816,13 +814,11 @@ export function H5GameApp() {
                   sfx.click();
                   setDrawer("account");
                 }}
-                className={`flex items-center gap-1 rounded-xl border px-2 py-1 text-xs font-bold ${
-                  account.provider === "taptap"
-                    ? "border-[#15C5CE] bg-[#E6FAF9] text-[#0B777D]"
-                    : "border-[#DFD1BA] bg-[#F6EFE2] text-[#4A392B]"
+                className={`flex items-center gap-1 px-1.5 py-1 text-xs font-bold ${
+                  account.provider === "taptap" ? "text-[#0B777D]" : "text-[#3A2D22]"
                 }`}
               >
-                <UserCircle2 className="h-3.5 w-3.5" />
+                <UserCircle2 className="h-4 w-4" />
                 <span className="max-w-[74px] truncate">
                   {account.provider === "taptap"
                     ? account.nickName
@@ -841,9 +837,9 @@ export function H5GameApp() {
                   setTopCollapsed(true);
                 }}
                 title="收起顶栏"
-                className="pointer-events-auto -mt-px flex items-center gap-1 rounded-b-xl border border-t-0 border-[#8E7559]/55 bg-[#FFFBF2]/92 px-3 py-0.5 text-[10px] font-bold text-[#6E5E4F] shadow-sm backdrop-blur-md"
+                className="pointer-events-auto mt-1 flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-black text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.95)]"
               >
-                <ChevronUp className="h-3 w-3" />
+                <ChevronUp className="h-3.5 w-3.5" />
                 收起
               </button>
             </div>
@@ -856,20 +852,20 @@ export function H5GameApp() {
                   setTopCollapsed(false);
                 }}
                 title="展开顶栏"
-                className="pointer-events-auto flex items-center gap-2 rounded-full border border-[#8E7559]/65 bg-[#FFFBF2]/92 px-3.5 py-1 text-xs font-bold text-[#3A2D22] shadow-md backdrop-blur-md"
+                className="pointer-events-auto flex items-center gap-2 rounded-full bg-[#FFFBF2]/75 px-3.5 py-1 text-xs font-bold text-[#2D2218] shadow-sm backdrop-blur-md"
               >
-                <span className="font-mono font-black text-[#2A7B4F]">
+                <span className="font-mono font-black text-[#1E6B40]">
                   ¥{town.cash.toLocaleString()}
                 </span>
-                <span className="text-[#C8B89D]">·</span>
-                <span className="font-mono text-[11px] font-bold text-[#2A7B4F]">
+                <span className="text-[#9E8B74]">·</span>
+                <span className="font-mono text-[11px] font-bold text-[#1E6B40]">
                   日净
                   {town.analysis.totalExpectedProfit >= 0
                     ? `+¥${town.analysis.totalExpectedProfit}`
                     : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
                 </span>
-                <span className="text-[#C8B89D]">·</span>
-                <span className="text-[11px] text-[#5B4D40]">第{town.day}天</span>
+                <span className="text-[#9E8B74]">·</span>
+                <span className="text-[11px] text-[#4A3B2F]">第{town.day}天</span>
                 <ChevronDown className="h-3.5 w-3.5 text-[#9C6514]" />
               </button>
             </div>
@@ -947,17 +943,17 @@ export function H5GameApp() {
         onClose={closeTutorial}
       />
 
-      {/* LEFT SIDEBAR: ISLANDS / BELL / SHOPS / FESTIVAL / EXPAND / LEADERBOARD / ACHIEVEMENTS */}
-      <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-1.5">
+      {/* BORDERLESS FLOATING LEFT SIDEBAR */}
+      <aside className="fixed left-2.5 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2.5">
         <button
           onClick={() => {
             sfx.click();
             setDrawer("islands");
           }}
-          className="flex flex-col items-center gap-0.5 rounded-2xl border border-sky-400/80 bg-[#F0F9FF]/94 px-2 py-2 text-[#0369A1] shadow-md backdrop-blur-md"
+          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#0369A1] transition hover:scale-110 active:scale-95"
         >
-          <Compass className="h-4 w-4 text-[#0284C7]" />
-          <span className="text-[10px] font-black">
+          <Compass className="h-5 w-5 text-[#0284C7] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
             群岛{town.islands.filter((i) => i.unlocked).length}/3
           </span>
         </button>
@@ -965,18 +961,18 @@ export function H5GameApp() {
         <button
           disabled={bellCooldown > 0}
           onClick={handleRingBell}
-          className={`flex flex-col items-center gap-0.5 rounded-2xl border px-2 py-2 shadow-md backdrop-blur-md ${
+          className={`flex flex-col items-center gap-0.5 px-1.5 py-1 transition ${
             bellCooldown > 0
-              ? "border-[#DFD1BA] bg-[#F6EFE2]/90 text-[#8C7D6E]"
-              : "border-amber-400 bg-amber-50/95 text-amber-900"
+              ? "text-[#7D6D5E] opacity-75"
+              : "text-[#B45309] hover:scale-110 active:scale-95"
           }`}
         >
           <BellRing
-            className={`h-4 w-4 ${
-              bellCooldown > 0 ? "text-[#A49686]" : "text-amber-600"
+            className={`h-5 w-5 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${
+              bellCooldown > 0 ? "text-[#9C8D7E]" : "text-amber-600"
             }`}
           />
-          <span className="text-[10px] font-black">
+          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
             {bellCooldown > 0 ? `${bellCooldown}s` : "摇铃"}
           </span>
         </button>
@@ -986,10 +982,12 @@ export function H5GameApp() {
             sfx.click();
             setDrawer("shops");
           }}
-          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2 text-[#3A2D22] shadow-md backdrop-blur-md"
+          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
         >
-          <Building2 className="h-4 w-4 text-[#3C6E96]" />
-          <span className="text-[10px] font-bold">店铺账</span>
+          <Building2 className="h-5 w-5 text-[#2563EB] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+            店铺账
+          </span>
         </button>
 
         <button
@@ -997,10 +995,12 @@ export function H5GameApp() {
             sfx.click();
             setDrawer("festival");
           }}
-          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2 text-[#3A2D22] shadow-md backdrop-blur-md"
+          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
         >
-          <Store className="h-4 w-4 text-[#B87324]" />
-          <span className="text-[10px] font-bold">庆典阁</span>
+          <Store className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+            庆典阁
+          </span>
         </button>
 
         {nextLandTier && (
@@ -1009,27 +1009,33 @@ export function H5GameApp() {
               sfx.click();
               setDrawer("expand");
             }}
-            className="flex flex-col items-center gap-1 rounded-2xl border border-[#5B9866]/70 bg-[#EFF9EE]/94 px-2.5 py-2 text-[#235430] shadow-md backdrop-blur-md"
+            className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#166534] transition hover:scale-110 active:scale-95"
           >
-            <Plus className="h-4 w-4 text-[#2F7A44]" />
-            <span className="text-[10px] font-bold">扩地块</span>
+            <Plus className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+            <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+              扩地块
+            </span>
           </button>
         )}
 
         <button
           onClick={handleOpenLeaderboard}
-          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2 text-[#3A2D22] shadow-md backdrop-blur-md"
+          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
         >
-          <Award className="h-4 w-4 text-[#2F7A44]" />
-          <span className="text-[10px] font-bold">名街榜</span>
+          <Award className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+            名街榜
+          </span>
         </button>
 
         <button
           onClick={handleOpenAchievements}
-          className="flex flex-col items-center gap-1 rounded-2xl border border-[#8E7559]/60 bg-[#FFFBF2]/92 px-2.5 py-2 text-[#3A2D22] shadow-md backdrop-blur-md"
+          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
         >
-          <Trophy className="h-4 w-4 text-[#C4821A]" />
-          <span className="text-[10px] font-bold">成就</span>
+          <Trophy className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+            成就
+          </span>
         </button>
       </aside>
 
@@ -1379,12 +1385,12 @@ export function H5GameApp() {
                 setDockCollapsed(true);
               }}
               title="收起建筑栏"
-              className="pointer-events-auto -mb-px flex items-center gap-1 rounded-t-xl border border-b-0 border-[#8E7559]/55 bg-[#FFFBF2]/92 px-3 py-0.5 text-[10px] font-bold text-[#6E5E4F] shadow-sm backdrop-blur-md"
+              className="pointer-events-auto mb-1 flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-black text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.95)]"
             >
-              <ChevronDown className="h-3 w-3" />
+              <ChevronDown className="h-3.5 w-3.5" />
               收起
             </button>
-            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl border border-[#8E7559]/65 bg-[#FFFBF2]/92 p-1.5 shadow-[0_10px_28px_rgba(45,35,24,0.16)] backdrop-blur-md">
+            <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl bg-[#FFFBF2]/68 px-2.5 py-1.5 shadow-[0_10px_28px_rgba(24,20,16,0.14)] backdrop-blur-md">
               {dockKinds.map((kind) => {
                 const def = TILES[kind];
                 const isArmed = armedKind === kind;
@@ -1400,21 +1406,21 @@ export function H5GameApp() {
                       setMovingFromCell(null);
                       setArmedKind(isArmed ? null : kind);
                     }}
-                    className={`flex w-[70px] shrink-0 flex-col items-center rounded-xl border p-1 transition-all sm:w-[82px] ${
+                    className={`flex w-[68px] shrink-0 flex-col items-center p-1 transition-all sm:w-[78px] ${
                       isArmed
-                        ? "border-[#A66B14] bg-[#FCECC8] -translate-y-1 shadow-md"
+                        ? "-translate-y-2 scale-105 drop-shadow-[0_6px_12px_rgba(217,119,6,0.45)]"
                         : affordable
-                        ? "border-[#E5D7BF] bg-[#FAF3E6]/90 hover:border-[#9E8262]"
-                        : "border-[#E8DEC9] bg-[#F3ECE0] opacity-55"
+                        ? "hover:-translate-y-1 hover:scale-105"
+                        : "opacity-50"
                     }`}
                   >
-                    <TownThumbIcon kind={kind} size={44} />
-                    <span className="mt-0.5 truncate text-[10px] font-bold text-[#3A2D22]">
+                    <TownThumbIcon kind={kind} size={46} />
+                    <span className="mt-0.5 truncate text-[10.5px] font-black text-[#2D2218]">
                       {def.shortName}
                     </span>
                     <span
-                      className={`font-mono text-[10px] font-bold ${
-                        affordable ? "text-[#2A7B4F]" : "text-[#B8453B]"
+                      className={`font-mono text-[10px] font-extrabold ${
+                        affordable ? "text-[#1E6B40]" : "text-[#B8453B]"
                       }`}
                     >
                       {def.buildCost > 0 ? `¥${def.buildCost}` : "地标"}
@@ -1432,9 +1438,9 @@ export function H5GameApp() {
               setDockCollapsed(false);
             }}
             title="展开建筑栏"
-            className="pointer-events-auto flex items-center gap-1.5 rounded-full border border-[#8E7559]/65 bg-[#FFFBF2]/92 px-4 py-1.5 text-xs font-black text-[#3A2D22] shadow-md backdrop-blur-md"
+            className="pointer-events-auto flex items-center gap-1.5 px-3 py-1 text-xs font-black text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]"
           >
-            <ChevronUp className="h-3.5 w-3.5 text-[#9C6514]" />
+            <ChevronUp className="h-4 w-4 text-[#9C6514]" />
             建造
           </button>
         )}
