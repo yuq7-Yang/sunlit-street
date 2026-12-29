@@ -67,22 +67,26 @@ export function drawOrganicIslandLandscape(
           water: "#38BDF8",
         };
 
-  // Helper to trace an organic, undulating natural island perimeter around the plateau
+  // Helper to trace a smooth 72-point natural undulating coastline hugging the isometric island plateau
   const traceOrganicBlob = (scaleX: number, scaleY: number, yShift: number) => {
-    const pts = 24;
+    const pts = 72;
     ctx.beginPath();
     for (let i = 0; i <= pts; i++) {
       const ang = (i / pts) * Math.PI * 2;
-      // Subtle organic bays & coastal coves (deterministic per angle)
+      // Blend diamond-friendly contour with natural organic bays, coves & headlands
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const superEllipse = Math.pow(Math.abs(ca), 1.45) + Math.pow(Math.abs(sa), 1.45);
+      const baseR = Math.pow(superEllipse, -1 / 1.45);
       const cove =
         1 +
-        0.075 * Math.sin(ang * 3 + 0.5) +
-        0.045 * Math.cos(ang * 5 - 0.7) +
-        0.025 * Math.sin(ang * 7 + 1.2);
-      const rx = hw * scaleX * cove;
-      const ry = hh * scaleY * cove;
-      const px = ox + Math.cos(ang) * rx;
-      const py = cy + yShift + Math.sin(ang) * ry;
+        0.055 * Math.sin(ang * 4 + 0.6) +
+        0.035 * Math.cos(ang * 6 - 0.8) +
+        0.02 * Math.sin(ang * 9 + 1.1);
+      const rx = hw * scaleX * baseR * cove;
+      const ry = hh * scaleY * baseR * cove;
+      const px = ox + ca * rx;
+      const py = cy + yShift + sa * ry;
       if (i === 0) ctx.moveTo(px, py);
       else ctx.lineTo(px, py);
     }
@@ -90,33 +94,45 @@ export function drawOrganicIslandLandscape(
   };
 
   ctx.save();
-  // 1. Shallow glowing reef shelf halo
-  traceOrganicBlob(1.34, 1.32, 16 * z);
-  ctx.fillStyle = pal.reef;
+  // 1. Soft turquoise shallow lagoon reef blending seamlessly into the 3D movie ocean
+  const reefGrad = ctx.createRadialGradient(ox, cy + 12 * z, hw * 0.72, ox, cy + 12 * z, hw * 1.38);
+  reefGrad.addColorStop(0, pal.reef);
+  reefGrad.addColorStop(0.75, pal.reef);
+  reefGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+  traceOrganicBlob(1.26, 1.24, 15 * z);
+  ctx.fillStyle = reefGrad;
   ctx.fill();
 
-  // 2. Animated rolling white ocean surf foam lapping against the beaches!
-  const foamPulse = Math.sin(t * 2.1) * 0.025;
-  traceOrganicBlob(1.24 + foamPulse, 1.22 + foamPulse, 14 * z);
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.62)";
-  ctx.lineWidth = 3.2 * z;
+  // 2. Animated rolling white ocean surf foam lapping gently along the organic curved coves!
+  const foamPulse = Math.sin(t * 2.1) * 0.02;
+  traceOrganicBlob(1.17 + foamPulse, 1.16 + foamPulse, 13 * z);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.68)";
+  ctx.lineWidth = 2.8 * z;
   ctx.stroke();
 
-  traceOrganicBlob(1.29 - foamPulse * 0.7, 1.27 - foamPulse * 0.7, 15 * z);
+  traceOrganicBlob(1.22 - foamPulse * 0.6, 1.21 - foamPulse * 0.6, 14 * z);
   ctx.strokeStyle = "rgba(255, 255, 255, 0.34)";
-  ctx.lineWidth = 1.6 * z;
+  ctx.lineWidth = 1.4 * z;
   ctx.stroke();
 
-  // 3. Organic coastal sandy beach shelf & rocky shoreline rim
-  traceOrganicBlob(1.19, 1.17, 13 * z);
+  // 3. Organic golden sandy shoreline shelf + shaded coastal turf terrace hugging the cliffs!
+  traceOrganicBlob(1.13, 1.12, 12 * z);
   ctx.fillStyle = pal.sandShadow;
   ctx.fill();
 
-  traceOrganicBlob(1.16, 1.14, 9 * z);
-  ctx.fillStyle = pal.sand;
+  const sandGrad = ctx.createLinearGradient(ox - hw, cy - hh, ox + hw, cy + hh);
+  sandGrad.addColorStop(0, pal.sand);
+  sandGrad.addColorStop(1, pal.sandShadow);
+  traceOrganicBlob(1.11, 1.1, 8 * z);
+  ctx.fillStyle = sandGrad;
   ctx.fill();
 
-  // 4. Majestic Layered 3D Scenic Mountains rising behind the North ridge!
+  // Lush mossy/coastal green terrace belt just inside the sandy beaches (so it reads as lush island earth, not bare sand!)
+  traceOrganicBlob(1.06, 1.05, 4 * z);
+  ctx.fillStyle = pal.foliageA;
+  ctx.fill();
+
+  // 4. Majestic Tall 3D Layered Mountain Peaks rising proudly ABOVE the North ridge!
   const drawMountainPeak = (
     px: number,
     baseY: number,
@@ -124,20 +140,23 @@ export function drawOrganicIslandLandscape(
     mh: number,
     hasCap: boolean
   ) => {
-    // Sunlit left slope
+    // Sunlit left slope with gradient
+    const lGrad = ctx.createLinearGradient(px - mw * 0.5, baseY - mh, px, baseY);
+    lGrad.addColorStop(0, pal.mtnLight);
+    lGrad.addColorStop(1, pal.foliageA);
     ctx.beginPath();
-    ctx.moveTo(px - mw * 0.55, baseY);
+    ctx.moveTo(px - mw * 0.56, baseY);
     ctx.quadraticCurveTo(px - mw * 0.22, baseY - mh * 0.68, px, baseY - mh);
     ctx.lineTo(px + mw * 0.08, baseY);
     ctx.closePath();
-    ctx.fillStyle = pal.mtnLight;
+    ctx.fillStyle = lGrad;
     ctx.fill();
 
     // Shaded right slope
     ctx.beginPath();
     ctx.moveTo(px, baseY - mh);
-    ctx.quadraticCurveTo(px + mw * 0.26, baseY - mh * 0.62, px + mw * 0.56, baseY);
-    ctx.lineTo(px + mw * 0.05, baseY);
+    ctx.quadraticCurveTo(px + mw * 0.28, baseY - mh * 0.62, px + mw * 0.58, baseY);
+    ctx.lineTo(px + mw * 0.04, baseY);
     ctx.closePath();
     ctx.fillStyle = pal.mtnDark;
     ctx.fill();
@@ -145,157 +164,192 @@ export function drawOrganicIslandLandscape(
     // Soft blossom / snow / sunlit peak crown
     if (hasCap) {
       ctx.beginPath();
-      ctx.moveTo(px - mw * 0.16, baseY - mh * 0.68);
-      ctx.quadraticCurveTo(px - mw * 0.05, baseY - mh * 0.88, px, baseY - mh);
-      ctx.quadraticCurveTo(px + mw * 0.08, baseY - mh * 0.85, px + mw * 0.18, baseY - mh * 0.66);
-      ctx.quadraticCurveTo(px, baseY - mh * 0.6, px - mw * 0.16, baseY - mh * 0.68);
+      ctx.moveTo(px - mw * 0.17, baseY - mh * 0.68);
+      ctx.quadraticCurveTo(px - mw * 0.05, baseY - mh * 0.9, px, baseY - mh);
+      ctx.quadraticCurveTo(px + mw * 0.08, baseY - mh * 0.86, px + mw * 0.19, baseY - mh * 0.66);
+      ctx.quadraticCurveTo(px, baseY - mh * 0.58, px - mw * 0.17, baseY - mh * 0.68);
       ctx.closePath();
       ctx.fillStyle = pal.mtnCap;
       ctx.fill();
     }
   };
 
-  const northBaseY = islandTopY + hh * 0.32;
-  drawMountainPeak(ox - hw * 0.36, northBaseY + 18 * z, hw * 0.56, 78 * z, true);
-  drawMountainPeak(ox + hw * 0.34, northBaseY + 20 * z, hw * 0.58, 86 * z, true);
-  drawMountainPeak(ox - hw * 0.02, northBaseY + 6 * z, hw * 0.62, 102 * z, true);
+  const northBaseY = islandTopY + 18 * z;
+  drawMountainPeak(ox - hw * 0.34, northBaseY + 28 * z, hw * 0.52, 108 * z, true);
+  drawMountainPeak(ox + hw * 0.34, northBaseY + 28 * z, hw * 0.54, 114 * z, true);
+  drawMountainPeak(ox - hw * 0.02, northBaseY + 14 * z, hw * 0.58, 134 * z, true);
 
   // Golden Harbor iconic rotating coastal lighthouse atop the east cliff peak!
   if (islandId === "golden_harbor") {
     const lx = ox + hw * 0.34;
-    const ly = northBaseY + 20 * z - 84 * z;
-    // Rotating golden lighthouse sweep beam
+    const ly = northBaseY + 28 * z - 112 * z;
     const sweepAng = Math.sin(t * 1.1) * 0.55;
-    const beamLen = 115 * z;
+    const beamLen = 135 * z;
     const bx = lx + Math.cos(sweepAng - 0.5) * beamLen;
-    const by = ly - 18 * z + Math.sin(sweepAng - 0.5) * beamLen * 0.4;
+    const by = ly - 18 * z + Math.sin(sweepAng - 0.5) * beamLen * 0.35;
     const bGrad = ctx.createLinearGradient(lx, ly - 18 * z, bx, by);
-    bGrad.addColorStop(0, "rgba(254, 240, 138, 0.55)");
+    bGrad.addColorStop(0, "rgba(254, 240, 138, 0.6)");
     bGrad.addColorStop(1, "rgba(254, 240, 138, 0)");
     ctx.fillStyle = bGrad;
     ctx.beginPath();
     ctx.moveTo(lx, ly - 20 * z);
-    ctx.lineTo(bx, by - 14 * z);
-    ctx.lineTo(bx, by + 14 * z);
+    ctx.lineTo(bx, by - 16 * z);
+    ctx.lineTo(bx, by + 16 * z);
     ctx.closePath();
     ctx.fill();
 
-    // Red-and-white striped miniature lighthouse tower
     ctx.fillStyle = "#FFFBEB";
     ctx.beginPath();
-    ctx.moveTo(lx - 5 * z, ly + 4 * z);
-    ctx.lineTo(lx - 3.2 * z, ly - 18 * z);
-    ctx.lineTo(lx + 3.2 * z, ly - 18 * z);
-    ctx.lineTo(lx + 5 * z, ly + 4 * z);
+    ctx.moveTo(lx - 5.2 * z, ly + 4 * z);
+    ctx.lineTo(lx - 3.4 * z, ly - 19 * z);
+    ctx.lineTo(lx + 3.4 * z, ly - 19 * z);
+    ctx.lineTo(lx + 5.2 * z, ly + 4 * z);
     ctx.closePath();
     ctx.fill();
     ctx.fillStyle = "#DC2626";
-    ctx.fillRect(lx - 4.2 * z, ly - 8 * z, 8.4 * z, 4.5 * z);
+    ctx.fillRect(lx - 4.4 * z, ly - 8.5 * z, 8.8 * z, 4.5 * z);
     ctx.fillStyle = "#FEF08A";
     ctx.beginPath();
-    ctx.arc(lx, ly - 20 * z, 3.8 * z, 0, Math.PI * 2);
+    ctx.arc(lx, ly - 21 * z, 4 * z, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = "#B91C1C";
     ctx.beginPath();
-    ctx.moveTo(lx - 4.5 * z, ly - 22 * z);
-    ctx.lineTo(lx, ly - 27 * z);
-    ctx.lineTo(lx + 4.5 * z, ly - 22 * z);
+    ctx.moveTo(lx - 4.8 * z, ly - 23 * z);
+    ctx.lineTo(lx, ly - 28 * z);
+    ctx.lineTo(lx + 4.8 * z, ly - 23 * z);
     ctx.closePath();
     ctx.fill();
   }
 
-  // 5. Animated Flowing Mountain Waterfall & Winding Stream flowing into the ocean!
-  const wfX = ox - hw * 0.04;
-  const wfTopY = northBaseY - 46 * z;
-  const wfBotY = islandTopY + 5 * z;
+  // 5. Dramatic Animated Mountain Waterfall plunging into a turquoise Mountain Lagoon!
+  const wfX = ox - hw * 0.03;
+  const wfTopY = northBaseY - 68 * z;
+  const wfBotY = islandTopY + 3 * z;
   const wfGrad = ctx.createLinearGradient(wfX, wfTopY, wfX, wfBotY);
-  wfGrad.addColorStop(0, "#E0F2FE");
+  wfGrad.addColorStop(0, "#F0F9FF");
   wfGrad.addColorStop(0.5, pal.water);
   wfGrad.addColorStop(1, "#BAE6FD");
   ctx.fillStyle = wfGrad;
   ctx.beginPath();
-  ctx.moveTo(wfX - 4.5 * z, wfTopY);
-  ctx.lineTo(wfX + 4.5 * z, wfTopY);
-  ctx.lineTo(wfX + 9 * z, wfBotY);
-  ctx.lineTo(wfX - 9 * z, wfBotY);
+  ctx.moveTo(wfX - 5 * z, wfTopY);
+  ctx.lineTo(wfX + 5 * z, wfTopY);
+  ctx.lineTo(wfX + 12 * z, wfBotY);
+  ctx.lineTo(wfX - 12 * z, wfBotY);
   ctx.closePath();
   ctx.fill();
 
   // Animated falling white water streaks inside the waterfall
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.82)";
-  ctx.lineWidth = 1.6 * z;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
+  ctx.lineWidth = 1.8 * z;
   ctx.lineCap = "round";
   for (let i = 0; i < 4; i++) {
-    const phase = (t * 1.45 + i * 0.25) % 1;
-    const sy = wfTopY + phase * (wfBotY - wfTopY - 8 * z);
-    const sx = wfX + (i - 1.5) * 3.1 * z;
+    const phase = (t * 1.55 + i * 0.25) % 1;
+    const sy = wfTopY + phase * (wfBotY - wfTopY - 10 * z);
+    const sx = wfX + (i - 1.5) * 3.4 * z;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
-    ctx.lineTo(sx, sy + 9 * z);
+    ctx.lineTo(sx, sy + 11 * z);
     ctx.stroke();
   }
 
-  // Winding sparkling coastal streams flowing left & right off the sandy headland into the sea!
-  ctx.strokeStyle = pal.water;
-  ctx.lineWidth = 7.5 * z;
-  ctx.lineCap = "round";
+  // Shimmering waterfall plunge lagoon & gently curving mountain stream hugging the rocky coves!
+  ctx.fillStyle = pal.water;
   ctx.beginPath();
-  ctx.moveTo(wfX - 6 * z, wfBotY);
-  ctx.quadraticCurveTo(ox - hw * 0.62, islandTopY + hh * 0.38, ox - hw * 1.15, islandTopY + hh * 0.85);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(wfX + 6 * z, wfBotY);
-  ctx.quadraticCurveTo(ox + hw * 0.62, islandTopY + hh * 0.38, ox + hw * 1.14, islandTopY + hh * 0.84);
-  ctx.stroke();
-
-  // Animated flowing water current dashes along both island streams
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
-  ctx.lineWidth = 2.0 * z;
-  ctx.setLineDash([7 * z, 11 * z]);
-  ctx.lineDashOffset = -t * 32 * z;
-  ctx.beginPath();
-  ctx.moveTo(wfX - 6 * z, wfBotY);
-  ctx.quadraticCurveTo(ox - hw * 0.62, islandTopY + hh * 0.38, ox - hw * 1.15, islandTopY + hh * 0.85);
-  ctx.moveTo(wfX + 6 * z, wfBotY);
-  ctx.quadraticCurveTo(ox + hw * 0.62, islandTopY + hh * 0.38, ox + hw * 1.14, islandTopY + hh * 0.84);
-  ctx.stroke();
-  ctx.setLineDash([]);
-
-  // Waterfall plunge pool mist puffs
-  for (let mi = 0; mi < 3; mi++) {
-    const mp = (t * 0.8 + mi * 0.33) % 1;
-    ctx.fillStyle = `rgba(255, 255, 255, ${(1 - mp) * 0.55})`;
+  ctx.ellipse(wfX, wfBotY + 1 * z, 28 * z, 11 * z, 0, 0, Math.PI * 2);
+  ctx.fill();
+  for (let mi = 0; mi < 4; mi++) {
+    const mp = (t * 0.85 + mi * 0.25) % 1;
+    ctx.fillStyle = `rgba(255, 255, 255, ${(1 - mp) * 0.65})`;
     ctx.beginPath();
     ctx.arc(
-      wfX + (mi - 1) * 7 * z,
-      wfBotY - mp * 8 * z,
-      (4.5 + mp * 4.5) * z,
+      wfX + (mi - 1.5) * 6.5 * z,
+      wfBotY - mp * 10 * z,
+      (4.5 + mp * 5) * z,
       0,
       Math.PI * 2
     );
     ctx.fill();
   }
 
-  // 6. Lush Mountain Foothill Forest Clusters hugging the north slopes
-  const grovePts = [
-    [-0.48, 0.24],
-    [-0.36, 0.16],
-    [-0.22, 0.1],
-    [0.2, 0.1],
-    [0.35, 0.16],
-    [0.49, 0.24],
-    [-0.64, 0.36],
-    [0.64, 0.36],
+  // Secondary coastal creek spilling gracefully out of the rocky west beach cove into the sea
+  const creekX = ox - hw * 0.72;
+  const creekY = islandTopY + hh * 0.72;
+  ctx.strokeStyle = pal.water;
+  ctx.lineWidth = 8.5 * z;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(creekX + 18 * z, creekY - 12 * z);
+  ctx.quadraticCurveTo(creekX - 8 * z, creekY + 2 * z, creekX - 38 * z, creekY + 16 * z);
+  ctx.stroke();
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.82)";
+  ctx.lineWidth = 2 * z;
+  ctx.setLineDash([6 * z, 9 * z]);
+  ctx.lineDashOffset = -t * 28 * z;
+  ctx.beginPath();
+  ctx.moveTo(creekX + 18 * z, creekY - 12 * z);
+  ctx.quadraticCurveTo(creekX - 8 * z, creekY + 2 * z, creekX - 38 * z, creekY + 16 * z);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 6. Dense Lush Multi-Layer Coastal Forest Clusters & Boulders hugging the mountain foothills & sandy beaches!
+  const grovePts: [number, number, number][] = [
+    [-0.56, 0.34, 1.15],
+    [-0.42, 0.2, 1.2],
+    [-0.25, 0.1, 1.15],
+    [0.24, 0.1, 1.15],
+    [0.42, 0.2, 1.2],
+    [0.57, 0.34, 1.15],
+    [-0.76, 0.56, 1.05],
+    [0.76, 0.56, 1.05],
+    [-0.96, 0.88, 0.95],
+    [0.96, 0.88, 0.95],
+    [-0.84, 1.24, 0.9],
+    [0.84, 1.24, 0.9],
+    [-0.48, 1.62, 0.88],
+    [0.48, 1.62, 0.88],
   ];
   for (let i = 0; i < grovePts.length; i++) {
-    const [fx, fy] = grovePts[i];
+    const [fx, fy, sc] = grovePts[i];
     const gx = ox + hw * fx;
     const gy = islandTopY + hh * fy;
+    // Soft tree shadow
+    ctx.fillStyle = "rgba(28, 52, 34, 0.22)";
+    ctx.beginPath();
+    ctx.ellipse(gx + 2 * z, gy + 5 * z, 14 * z * sc, 6.5 * z * sc, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Layered canopy
     ctx.fillStyle = i % 2 === 0 ? pal.foliageA : pal.foliageB;
     ctx.beginPath();
-    ctx.arc(gx - 6 * z, gy, 8 * z, 0, Math.PI * 2);
-    ctx.arc(gx + 6 * z, gy + 1 * z, 7.5 * z, 0, Math.PI * 2);
-    ctx.arc(gx, gy - 5 * z, 9 * z, 0, Math.PI * 2);
+    ctx.arc(gx - 7 * z * sc, gy, 9.5 * z * sc, 0, Math.PI * 2);
+    ctx.arc(gx + 7 * z * sc, gy + 1 * z * sc, 9 * z * sc, 0, Math.PI * 2);
+    ctx.arc(gx, gy - 6.5 * z * sc, 10.5 * z * sc, 0, Math.PI * 2);
+    ctx.fill();
+    // Warm sunlit crown highlight
+    ctx.fillStyle = pal.mtnCap;
+    ctx.globalAlpha = 0.45;
+    ctx.beginPath();
+    ctx.arc(gx - 2 * z * sc, gy - 9 * z * sc, 5 * z * sc, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+  }
+
+  // Warm coastal beach boulders along south sandy coves
+  const rocks: [number, number][] = [
+    [-0.68, 1.48],
+    [0.66, 1.5],
+    [-1.02, 1.06],
+    [1.04, 1.02],
+  ];
+  for (const [rx2, ry2] of rocks) {
+    const bx = ox + hw * rx2;
+    const by = islandTopY + hh * ry2;
+    ctx.fillStyle = "#8C857B";
+    ctx.beginPath();
+    ctx.ellipse(bx, by, 9 * z, 5 * z, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#B5AEA2";
+    ctx.beginPath();
+    ctx.ellipse(bx - 2 * z, by - 1.5 * z, 5 * z, 2.8 * z, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.restore();
