@@ -1066,11 +1066,68 @@ export function getIslandBuildingTrait(
 }
 
 // ==========================================
-// Deep-Sea Fishing Business System
+// Deep-Sea Fishing Business System (24 Species · 5 Grades · Real Odds & Scores)
 // ==========================================
 
 export type FishingGroundId = "nearshore" | "sakura_reef" | "deep_ocean";
-export type FishRarity = "普通" | "精品" | "珍稀" | "传说";
+export type FishGrade = "D" | "C" | "B" | "A" | "S";
+export type FishRarity = "常见" | "良品" | "稀罕" | "珍宝" | "传世";
+export type FishBodyShape =
+  | "slim"
+  | "round"
+  | "giant"
+  | "ribbon"
+  | "crab"
+  | "lobster"
+  | "octopus"
+  | "shell";
+
+export const FISH_GRADE_META: Record<
+  FishGrade,
+  {
+    grade: FishGrade;
+    label: FishRarity;
+    badgeBg: string;
+    badgeText: string;
+    glow: string;
+  }
+> = {
+  D: {
+    grade: "D",
+    label: "常见",
+    badgeBg: "bg-slate-200/20",
+    badgeText: "text-slate-200",
+    glow: "rgba(203, 213, 225, 0.25)",
+  },
+  C: {
+    grade: "C",
+    label: "良品",
+    badgeBg: "bg-sky-300/20",
+    badgeText: "text-sky-200",
+    glow: "rgba(125, 211, 252, 0.38)",
+  },
+  B: {
+    grade: "B",
+    label: "稀罕",
+    badgeBg: "bg-emerald-300/20",
+    badgeText: "text-emerald-200",
+    glow: "rgba(110, 231, 183, 0.45)",
+  },
+  A: {
+    grade: "A",
+    label: "珍宝",
+    badgeBg: "bg-violet-300/25",
+    badgeText: "text-violet-200",
+    glow: "rgba(196, 181, 253, 0.56)",
+  },
+  S: {
+    grade: "S",
+    label: "传世",
+    badgeBg: "bg-amber-300/30",
+    badgeText: "text-amber-200",
+    glow: "rgba(253, 224, 71, 0.78)",
+  },
+};
 
 export interface FishingGroundSpec {
   id: FishingGroundId;
@@ -1086,33 +1143,33 @@ export interface FishingGroundSpec {
 export const FISHING_GROUNDS: FishingGroundSpec[] = [
   {
     id: "nearshore",
-    name: "晴空近海浅滩",
-    subtitle: "稳定盈利 · 新手首选",
+    name: "近海浅滩",
+    subtitle: "晴空近岸 · 沙丁鱼、海鲈与银鲳",
     costCash: 120,
     baseDurationSec: 15,
     minBoatLevel: 1,
-    accentColor: "#0EA5E9",
-    description: "风平浪静的珊瑚浅滩，捕获青花鱼、海鲈、晴空银鲳与海星贝壳。",
+    accentColor: "#7DD3FC",
+    description: "水深二十米内的阳光浅滩，鱼群密布，出海成本低、回本稳。",
   },
   {
     id: "sakura_reef",
-    name: "樱湾暖流深礁",
-    subtitle: "高价海味 · 需渔船 Lv.2",
+    name: "樱湾深礁",
+    subtitle: "暖流礁带 · 真鲷、石斑与伊势龙虾",
     costCash: 350,
     baseDurationSec: 25,
     minBoatLevel: 2,
-    accentColor: "#EC4899",
-    description: "樱花岛暖流交汇的珊瑚深礁，盛产真鲷、樱海甜虾与伊势龙虾。",
+    accentColor: "#F9A8D4",
+    description: "樱花岛外侧的火山岩礁暖流带，盛产中高档海鲜与贝甲。",
   },
   {
     id: "deep_ocean",
-    name: "黄金远洋深海",
-    subtitle: "传说鱼王 · 需渔船 Lv.3",
+    name: "黄金远洋",
+    subtitle: "百米蓝水 · 旗鱼、帝王蟹与金枪鱼王",
     costCash: 750,
     baseDurationSec: 35,
     minBoatLevel: 3,
-    accentColor: "#D97706",
-    description: "辽阔黄金远洋渔场，有机会满载蓝鳍金枪鱼王、深海帝王蟹与珍珠贝！",
+    accentColor: "#FDE047",
+    description: "外海深蓝洋流区，高品级鱼种与 S 级传世鱼王出没于此。",
   },
 ];
 
@@ -1129,81 +1186,108 @@ export interface FishingBoatLevelSpec {
 export const FISHING_BOAT_LEVELS: FishingBoatLevelSpec[] = [
   {
     level: 1,
-    name: "木质近海渔船",
+    name: "木壳渔船",
     upgradeCost: 0,
     yieldMult: 1.0,
     rareBonusPct: 0,
     speedMult: 1.0,
-    maxBoxes: 3,
-  },
-  {
-    level: 2,
-    name: "晴空机动渔船",
-    upgradeCost: 1400,
-    yieldMult: 1.35,
-    rareBonusPct: 12,
-    speedMult: 1.15,
     maxBoxes: 4,
   },
   {
-    level: 3,
-    name: "远洋冷冻拖网船",
-    upgradeCost: 3200,
-    yieldMult: 1.75,
-    rareBonusPct: 24,
-    speedMult: 1.3,
+    level: 2,
+    name: "近海机动船",
+    upgradeCost: 1400,
+    yieldMult: 1.32,
+    rareBonusPct: 16,
+    speedMult: 1.15,
     maxBoxes: 5,
   },
   {
-    level: 4,
-    name: "声呐旗舰捕鱼船",
-    upgradeCost: 6500,
-    yieldMult: 2.25,
-    rareBonusPct: 36,
-    speedMult: 1.5,
+    level: 3,
+    name: "深礁拖网船",
+    upgradeCost: 3200,
+    yieldMult: 1.72,
+    rareBonusPct: 32,
+    speedMult: 1.3,
     maxBoxes: 6,
   },
   {
-    level: 5,
-    name: "群岛黄金远洋舰队",
-    upgradeCost: 12000,
-    yieldMult: 2.9,
+    level: 4,
+    name: "声呐远洋船",
+    upgradeCost: 6500,
+    yieldMult: 2.2,
     rareBonusPct: 50,
-    speedMult: 1.75,
+    speedMult: 1.5,
     maxBoxes: 7,
+  },
+  {
+    level: 5,
+    name: "旗舰远洋队",
+    upgradeCost: 12000,
+    yieldMult: 2.85,
+    rareBonusPct: 72,
+    speedMult: 1.75,
+    maxBoxes: 8,
   },
 ];
 
 export interface FishSpeciesSpec {
   id: string;
   name: string;
-  emoji: string;
+  grade: FishGrade;
   rarity: FishRarity;
+  score: number;
   basePrice: number;
+  weight: number; // Relative natural spawn weight inside its ground pool
+  bodyShape: FishBodyShape;
+  primaryColor: string;
+  accentColor: string;
   grounds: FishingGroundId[];
   note: string;
 }
 
 export const FISH_SPECIES: FishSpeciesSpec[] = [
-  { id: "mackerel", name: "晴空青花鱼", emoji: "🐟", rarity: "普通", basePrice: 85, grounds: ["nearshore"], note: "银光闪闪的近海常客，鲜美实惠" },
-  { id: "sea_bass", name: "碧湾海鲈鱼", emoji: "🐠", rarity: "普通", basePrice: 110, grounds: ["nearshore", "sakura_reef"], note: "肉质紧实鲜甜，面馆高汤绝配" },
-  { id: "clam_shell", name: "珊瑚彩贝", emoji: "🐚", rarity: "普通", basePrice: 95, grounds: ["nearshore"], note: "浅滩珍贝，适合伴手礼与海鲜汤" },
-  { id: "silver_pomfret", name: "晴空银鲳", emoji: "🐟", rarity: "精品", basePrice: 185, grounds: ["nearshore", "sakura_reef"], note: "阳光下泛着银辉的精品海鱼" },
-  { id: "sakura_shrimp", name: "樱海甜虾", emoji: "🦐", rarity: "精品", basePrice: 240, grounds: ["sakura_reef"], note: "粉嫩晶莹的樱湾名产甜虾" },
-  { id: "red_snapper", name: "樱湾真鲷", emoji: "🐡", rarity: "精品", basePrice: 295, grounds: ["nearshore", "sakura_reef"], note: "寓意吉祥的绯红海鲷，身价不菲" },
-  { id: "octopus", name: "礁岩大章鱼", emoji: "🐙", rarity: "精品", basePrice: 260, grounds: ["sakura_reef", "deep_ocean"], note: "弹性十足的网红海鲜摊招牌" },
-  { id: "ise_lobster", name: "伊势大龙虾", emoji: "🦞", rarity: "珍稀", basePrice: 540, grounds: ["sakura_reef", "deep_ocean"], note: "高端料理抢手货，一尾难求" },
-  { id: "pearl_oyster", name: "深海金珠贝", emoji: "🦪", rarity: "珍稀", basePrice: 620, grounds: ["sakura_reef", "deep_ocean"], note: "孕育温润天然海珠的稀世珍贝" },
-  { id: "king_crab", name: "黄金帝王蟹", emoji: "🦀", rarity: "珍稀", basePrice: 780, grounds: ["deep_ocean"], note: "远洋霸主，一上岸即被名店抢空" },
-  { id: "golden_marlin", name: "黄金旗鱼", emoji: "🦈", rarity: "传说", basePrice: 1280, grounds: ["deep_ocean"], note: "日落海面的疾风传说，鱼市拍卖冠军" },
-  { id: "bluefin_king", name: "蓝鳍金枪鱼王", emoji: "🐋", rarity: "传说", basePrice: 1680, grounds: ["deep_ocean"], note: "整片晴空群岛最传奇的远洋巨物！" },
+  // D 级 · 常见海产（6种）
+  { id: "sardine", name: "远东沙丁鱼", grade: "D", rarity: "常见", score: 10, basePrice: 65, weight: 32, bodyShape: "slim", primaryColor: "#CBD5E1", accentColor: "#64748B", grounds: ["nearshore"], note: "成群巡游于表层水域，银鳞细密。" },
+  { id: "mackerel", name: "晴空青花鱼", grade: "D", rarity: "常见", score: 14, basePrice: 85, weight: 28, bodyShape: "slim", primaryColor: "#93C5FD", accentColor: "#1E3A8A", grounds: ["nearshore"], note: "背部带深蓝波纹，近岸最稳妥的日常渔获。" },
+  { id: "saury", name: "秋刀鱼", grade: "D", rarity: "常见", score: 15, basePrice: 92, weight: 25, bodyShape: "slim", primaryColor: "#E2E8F0", accentColor: "#334155", grounds: ["nearshore", "sakura_reef"], note: "身形修长如银刃，炭烤时脂香四溢。" },
+  { id: "hairtail", name: "银带鱼", grade: "D", rarity: "常见", score: 18, basePrice: 108, weight: 22, bodyShape: "ribbon", primaryColor: "#E2E8F0", accentColor: "#94A3B8", grounds: ["nearshore", "sakura_reef"], note: "通体如锡箔反光，在日光水柱下格外醒目。" },
+  { id: "yellow_croaker_s", name: "近海小黄鱼", grade: "D", rarity: "常见", score: 18, basePrice: 112, weight: 24, bodyShape: "round", primaryColor: "#FDE68A", accentColor: "#B45309", grounds: ["nearshore"], note: "腹侧泛着淡金光泽，蒜瓣肉质细嫩。" },
+  { id: "sea_bass", name: "海鲈鱼", grade: "D", rarity: "常见", score: 22, basePrice: 126, weight: 20, bodyShape: "round", primaryColor: "#BAE6FD", accentColor: "#475569", grounds: ["nearshore", "sakura_reef"], note: "常出没于入海口与岩礁边，肉质紧实。" },
+
+  // C 级 · 良品海鲜（6种）
+  { id: "silver_pomfret", name: "晴空银鲳", grade: "C", rarity: "良品", score: 35, basePrice: 185, weight: 16, bodyShape: "round", primaryColor: "#F1F5F9", accentColor: "#38BDF8", grounds: ["nearshore", "sakura_reef"], note: "体扁如玉盘，清蒸即得鲜甜本味。" },
+  { id: "turbot", name: "深水多宝鱼", grade: "C", rarity: "良品", score: 40, basePrice: 210, weight: 14, bodyShape: "round", primaryColor: "#D6C5A9", accentColor: "#785D42", grounds: ["nearshore", "sakura_reef"], note: "潜伏在细沙海底，裙边胶质丰厚。" },
+  { id: "sakura_shrimp", name: "樱海甜虾", grade: "C", rarity: "良品", score: 45, basePrice: 240, weight: 15, bodyShape: "lobster", primaryColor: "#FBCFE8", accentColor: "#F472B6", grounds: ["sakura_reef"], note: "外壳透粉晶莹，入口微甜柔糯。" },
+  { id: "sea_urchin", name: "紫刺海胆", grade: "C", rarity: "良品", score: 48, basePrice: 255, weight: 12, bodyShape: "shell", primaryColor: "#581C87", accentColor: "#FBBF24", grounds: ["nearshore", "sakura_reef"], note: "栖息在藻类丰茂的暗礁缝隙，海胆黄浓郁。" },
+  { id: "red_snapper", name: "樱湾真鲷", grade: "C", rarity: "良品", score: 52, basePrice: 288, weight: 14, bodyShape: "round", primaryColor: "#FCA5A5", accentColor: "#DC2626", grounds: ["nearshore", "sakura_reef"], note: "鱼鳞呈绯红色，海市极受欢迎的喜庆鱼种。" },
+  { id: "grouper", name: "青斑石斑鱼", grade: "C", rarity: "良品", score: 58, basePrice: 315, weight: 12, bodyShape: "round", primaryColor: "#6EE7B7", accentColor: "#065F46", grounds: ["sakura_reef", "deep_ocean"], note: "隐匿于珊瑚洞穴，肉质爽滑弹牙。" },
+
+  // B 级 · 稀罕海味（5种）
+  { id: "king_mackerel", name: "蓝点马鲛鱼", grade: "B", rarity: "稀罕", score: 85, basePrice: 420, weight: 9, bodyShape: "slim", primaryColor: "#7DD3FC", accentColor: "#0369A1", grounds: ["sakura_reef", "deep_ocean"], note: "泳速极快的洄游猎手，鱼肉洁白肥厚。" },
+  { id: "octopus", name: "礁岩大章鱼", grade: "B", rarity: "稀罕", score: 92, basePrice: 455, weight: 8.5, bodyShape: "octopus", primaryColor: "#FB923C", accentColor: "#9A3412", grounds: ["sakura_reef", "deep_ocean"], note: "擅长变色伏击，须腕劲道爽脆。" },
+  { id: "tiger_prawn", name: "深礁九节虾", grade: "B", rarity: "稀罕", score: 105, basePrice: 510, weight: 8, bodyShape: "lobster", primaryColor: "#FDBA74", accentColor: "#7C2D12", grounds: ["sakura_reef", "deep_ocean"], note: "体节斑纹清晰，个体硕大饱满。" },
+  { id: "hairy_crab", name: "寒流红毛蟹", grade: "B", rarity: "稀罕", score: 118, basePrice: 580, weight: 7.5, bodyShape: "crab", primaryColor: "#F87171", accentColor: "#991B1B", grounds: ["sakura_reef", "deep_ocean"], note: "深礁低温带的珍味蟹种，蟹膏甘醇。" },
+  { id: "big_croaker", name: "野生大黄鱼", grade: "B", rarity: "稀罕", score: 135, basePrice: 675, weight: 6.5, bodyShape: "round", primaryColor: "#FCD34D", accentColor: "#B45309", grounds: ["nearshore", "sakura_reef", "deep_ocean"], note: "通身鎏金，近海已极为罕见的珍贵鱼群。" },
+
+  // A 级 · 珍宝海产（4种）
+  { id: "ise_lobster", name: "伊势大龙虾", grade: "A", rarity: "珍宝", score: 210, basePrice: 890, weight: 4.5, bodyShape: "lobster", primaryColor: "#EF4444", accentColor: "#FDE047", grounds: ["sakura_reef", "deep_ocean"], note: "身披暗红甲壳与长须，宴席上的压轴海珍。" },
+  { id: "black_abalone", name: "深礁黑金鲍", grade: "A", rarity: "珍宝", score: 245, basePrice: 1020, weight: 4.0, bodyShape: "shell", primaryColor: "#334155", accentColor: "#38BDF8", grounds: ["sakura_reef", "deep_ocean"], note: "吸附于深海岩壁十年以上，壳内泛虹彩。" },
+  { id: "pearl_oyster", name: "南洋金珠贝", grade: "A", rarity: "珍宝", score: 280, basePrice: 1180, weight: 3.6, bodyShape: "shell", primaryColor: "#FDE68A", accentColor: "#D97706", grounds: ["sakura_reef", "deep_ocean"], note: "偶有温润金色海珠蕴藏其中，价值连城。" },
+  { id: "king_crab", name: "远洋帝王蟹", grade: "A", rarity: "珍宝", score: 340, basePrice: 1380, weight: 3.2, bodyShape: "crab", primaryColor: "#DC2626", accentColor: "#F59E0B", grounds: ["deep_ocean"], note: "步足修长威武，深海蟹类中的翘楚。" },
+
+  // S 级 · 传世鱼王（3种）
+  { id: "golden_marlin", name: "黄金剑旗鱼", grade: "S", rarity: "传世", score: 520, basePrice: 1880, weight: 1.6, bodyShape: "giant", primaryColor: "#FDE047", accentColor: "#0284C7", grounds: ["deep_ocean"], note: "长吻如矛、鳍展似帆，跃出夕阳海面的远洋王者。" },
+  { id: "oarfish", name: "银鳞皇带鱼", grade: "S", rarity: "传世", score: 720, basePrice: 2450, weight: 1.1, bodyShape: "ribbon", primaryColor: "#F8FAFC", accentColor: "#EF4444", grounds: ["sakura_reef", "deep_ocean"], note: "绯红冠羽随波游曳，渔民口中难得一见的深海瑞兽。" },
+  { id: "bluefin_king", name: "蓝鳍金枪鱼王", grade: "S", rarity: "传世", score: 1000, basePrice: 3200, weight: 0.9, bodyShape: "giant", primaryColor: "#38BDF8", accentColor: "#1E3A8A", grounds: ["deep_ocean"], note: "百斤以上的深蓝巨物，鱼市开拍即刷新全岛纪录。" },
 ];
 
 export interface FishingCatchItem {
   speciesId: string;
   name: string;
-  emoji: string;
+  grade: FishGrade;
   rarity: FishRarity;
+  score: number;
   count: number;
   unitPrice: number;
   totalValue: number;
@@ -1222,11 +1306,13 @@ export interface FishingState {
   freshSupplyUntilDay: number;
   totalTrips: number;
   totalEarned: number;
+  totalScore: number;
   discoveredSpecies: string[];
   lastCatch: {
     groundName: string;
     items: FishingCatchItem[];
     totalValue: number;
+    totalScore: number;
     repBonus: number;
     claimedAt: number;
   } | null;
@@ -1239,6 +1325,7 @@ export function createDefaultFishingState(): FishingState {
     freshSupplyUntilDay: 0,
     totalTrips: 0,
     totalEarned: 0,
+    totalScore: 0,
     discoveredSpecies: [],
     lastCatch: null,
   };
@@ -1254,37 +1341,68 @@ export function getFishingVoyageDurationMs(
   return Math.max(6000, Math.round((ground.baseDurationSec / boat.speedMult) * 1000));
 }
 
+export function getFishEffectiveWeight(
+  species: FishSpeciesSpec,
+  boatLevel: number
+): number {
+  const boat =
+    FISHING_BOAT_LEVELS[Math.max(0, Math.min(FISHING_BOAT_LEVELS.length - 1, boatLevel - 1))];
+  const r = boat.rareBonusPct / 100;
+  if (species.grade === "D") return species.weight;
+  if (species.grade === "C") return species.weight * (1 + r * 0.35);
+  if (species.grade === "B") return species.weight * (1 + r * 0.75);
+  if (species.grade === "A") return species.weight * (1 + r * 1.25);
+  return species.weight * (1 + r * 1.8); // S grade scales best with boat upgrades!
+}
+
+export function getFishingGroundGradeOdds(
+  groundId: FishingGroundId,
+  boatLevel: number
+): { grade: FishGrade; label: FishRarity; pct: number }[] {
+  const pool = FISH_SPECIES.filter((s) => s.grounds.includes(groundId));
+  const totals: Record<FishGrade, number> = { D: 0, C: 0, B: 0, A: 0, S: 0 };
+  let sum = 0;
+  for (const sp of pool) {
+    const w = getFishEffectiveWeight(sp, boatLevel);
+    totals[sp.grade] += w;
+    sum += w;
+  }
+  return (["D", "C", "B", "A", "S"] as FishGrade[])
+    .filter((g) => totals[g] > 0)
+    .map((g) => ({
+      grade: g,
+      label: FISH_GRADE_META[g].label,
+      pct: sum > 0 ? Number(((totals[g] / sum) * 100).toFixed(1)) : 0,
+    }));
+}
+
+export function pickWeightedFish(
+  groundId: FishingGroundId,
+  boatLevel: number
+): FishSpeciesSpec {
+  const pool = FISH_SPECIES.filter((s) => s.grounds.includes(groundId));
+  const weights = pool.map((s) => getFishEffectiveWeight(s, boatLevel));
+  const totalW = weights.reduce((a, b) => a + b, 0);
+  let roll = Math.random() * totalW;
+  for (let i = 0; i < pool.length; i++) {
+    roll -= weights[i];
+    if (roll <= 0) return pool[i];
+  }
+  return pool[0] || FISH_SPECIES[0];
+}
+
 export function rollFishingHaul(
   groundId: FishingGroundId,
   boatLevel: number
-): { items: FishingCatchItem[]; totalValue: number; repBonus: number } {
+): { items: FishingCatchItem[]; totalValue: number; totalScore: number; repBonus: number } {
   const boat =
     FISHING_BOAT_LEVELS[Math.max(0, Math.min(FISHING_BOAT_LEVELS.length - 1, boatLevel - 1))];
-  const pool = FISH_SPECIES.filter((s) => s.grounds.includes(groundId));
-  const rareFactor = 1 + boat.rareBonusPct / 100;
-
-  const weightOf = (s: FishSpeciesSpec) => {
-    if (s.rarity === "普通") return 55;
-    if (s.rarity === "精品") return Math.round(30 * (1 + boat.rareBonusPct / 200));
-    if (s.rarity === "珍稀") return Math.round(13 * rareFactor);
-    return Math.round(5 * rareFactor); // 传说
-  };
-  const totalW = pool.reduce((sum, s) => sum + weightOf(s), 0);
-
-  const pickOne = (): FishSpeciesSpec => {
-    let roll = Math.random() * totalW;
-    for (const s of pool) {
-      roll -= weightOf(s);
-      if (roll <= 0) return s;
-    }
-    return pool[0];
-  };
 
   const map = new Map<string, FishingCatchItem>();
   const rolls = boat.maxBoxes;
   for (let i = 0; i < rolls; i++) {
-    const sp = pickOne();
-    const unitPrice = Math.round(sp.basePrice * (0.92 + Math.random() * 0.22));
+    const sp = pickWeightedFish(groundId, boatLevel);
+    const unitPrice = Math.round(sp.basePrice * (0.92 + Math.random() * 0.2));
     const cur = map.get(sp.id);
     if (cur) {
       cur.count += 1;
@@ -1293,8 +1411,9 @@ export function rollFishingHaul(
       map.set(sp.id, {
         speciesId: sp.id,
         name: sp.name,
-        emoji: sp.emoji,
+        grade: sp.grade,
         rarity: sp.rarity,
+        score: sp.score,
         count: 1,
         unitPrice,
         totalValue: Math.round(unitPrice * boat.yieldMult),
@@ -1302,10 +1421,11 @@ export function rollFishingHaul(
     }
   }
 
-  const items = Array.from(map.values()).sort((a, b) => b.totalValue - a.totalValue);
+  const items = Array.from(map.values()).sort((a, b) => b.score * b.count - a.score * a.count);
   const totalValue = items.reduce((sum, it) => sum + it.totalValue, 0);
-  const hasLegend = items.some((it) => it.rarity === "传说");
-  const hasRare = items.some((it) => it.rarity === "珍稀");
-  const repBonus = hasLegend ? 3 : hasRare ? 2 : 1;
-  return { items, totalValue, repBonus };
+  const totalScore = items.reduce((sum, it) => sum + it.score * it.count, 0);
+  const hasS = items.some((it) => it.grade === "S");
+  const hasA = items.some((it) => it.grade === "A");
+  const repBonus = hasS ? 3 : hasA ? 2 : 1;
+  return { items, totalValue, totalScore, repBonus };
 }

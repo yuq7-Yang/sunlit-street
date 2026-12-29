@@ -153,25 +153,25 @@ const SHIRTS = [
 ];
 const HAIRS = ["#2F2620", "#593E2B", "#825432", "#262C36", "#9E6A3B"];
 
-// Varied personality-filled visitor speech bubbles per building & context!
+// Grounded, calm, authentic everyday visitor whispers per building
 const SHOP_BUBBLES: Record<TileKind, string[]> = {
-  villa: ["海景房真舒服!", "邻里好热闹~", "出门就能逛街", "住这太幸福了", "早安晴空岛!"],
-  cafe: ["拿铁真香!", "拉花好好看", "露天座好舒服", "续杯冰美式", "街角好惬意"],
-  bakery: ["牛角包刚出炉!", "麦香飘老远", "外酥里软~", "带根法棍回家", "现烤太香了"],
-  ramen: ["豚骨汤好浓!", "加颗溏心蛋", "热呼呼真爽", "再来一碗面", "汤底喝光光"],
-  bookstore: ["淘到好书啦", "书店好安静", "买本画册~", "书香配咖啡", "挑本小说看"],
-  park: ["樱花开真美", "喷泉好凉快", "拍张打卡照!", "坐会儿歇歇", "微风太舒服"],
-  boutique: ["新款上架啦!", "橱窗好精致", "这件必买!", "逛停不下来", "提袋满满~"],
-  cinema: ["大片开场咯!", "买桶爆米花", "音效太震撼", "二刷经典片", "红毯好复古"],
-  onsen: ["泡汤太解乏!", "温泉雾好仙~", "舒舒服服泡澡", "旅馆环境超赞", "再来泡一次!"],
-  ferris: ["摩天轮看海景!", "俯瞰全岛超美", "拍照打卡绝了!", "夕阳太浪漫~", "群岛尽收眼底"],
-  monument: ["钟声好好听", "地标打卡✓", "钟楼真气派", "拍照留念!"],
-  station: ["刚下巴士!", "今天来逛街", "听说这超火", "出发逛吃~"],
-  road: ["石板路真美", "晴空岛好逛", "瀑布好漂亮!", "海浪声好治愈", "好治愈的小岛", "逛吃逛吃~"],
+  villa: ["推窗就能看海", "邻里间挺安静", "早安，海风真好", "花台开得不错"],
+  cafe: ["手冲香气很醇", "靠窗位挺清净", "来杯冰海盐拿铁", "坐下歇一会儿"],
+  bakery: ["刚出炉的麦香", "可颂外皮真酥", "买条法棍带走", "黄油味道很正"],
+  ramen: ["高汤鲜得很透", "加颗溏心蛋吧", "热汤下肚真暖", "面条火候刚好"],
+  bookstore: ["挑本画册回去", "书店里很安静", "翻会儿游记", "明信片挺别致"],
+  park: ["微风吹着舒服", "喷泉边挺凉快", "停下来看会儿花", "光线照得真柔"],
+  boutique: ["这件亚麻挺衬", "橱窗陈列讲究", "挑顶草帽戴上", "手工织品细致"],
+  cinema: ["正好赶上开场", "买份焦糖爆米花", "怀旧影厅氛围好", "看完顺路逛逛"],
+  onsen: ["泡完浑身轻松", "山泉热气暖人", "泉水挺滑润", "庭院清幽雅致"],
+  ferris: ["能看见远方邻岛", "高处海风清凉", "全岛风景尽收", "光线洒在海面上"],
+  monument: ["整点钟声浑厚", "在这拍张留影", "地标气派得很"],
+  station: ["刚下班车过来", "慢慢沿街走走", "听朋友推荐来的"],
+  road: ["石板路走着舒坦", "海浪声很治愈", "街景错落有致", "慢步逛逛挺好"],
 };
 
-const CROWDED_BUBBLES = ["人好多呀", "排会儿队吧", "生意太火了", "稍微等一下"];
-const PREMIUM_BUBBLES = ["有点小贵~", "精品确实贵", "咬牙买一次", "精致但小贵"];
+const CROWDED_BUBBLES = ["前面排了会儿队", "店里客人不少", "稍等片刻吧"];
+const PREMIUM_BUBBLES = ["价位偏高一些", "品质倒是不错", "偶尔犒劳自己"];
 
 let lastPickedBubble = "";
 function pickVariedBubble(pool: string[]): string {
@@ -413,13 +413,13 @@ export function SunlitTownCanvas({
   useEffect(() => {
     if (rushWaveTick <= lastRushTickRef.current) return;
     lastRushTickRef.current = rushWaveTick;
-    hypeFramesRef.current = Math.max(hypeFramesRef.current, 660); // ~11s rush
-    const rushPhrases = ["摇铃特惠冲呀!", "限时大促快去买!", "全场嗨购!", "老板太热情了!"];
+    hypeFramesRef.current = Math.max(hypeFramesRef.current, 660);
+    const rushPhrases = ["听见街铃声了", "去前头瞧瞧", "正好逛逛小店", "街上热闹起来了"];
     for (let i = 0; i < walkersRef.current.length; i++) {
-      if (i % 2 === 0) {
+      if (i % 4 === 0) {
         walkersRef.current[i].bubble =
           rushPhrases[i % rushPhrases.length];
-        walkersRef.current[i].bubbleTimer = 95;
+        walkersRef.current[i].bubbleTimer = 85;
       }
     }
   }, [rushWaveTick]);
@@ -1032,16 +1032,14 @@ export function SunlitTownCanvas({
         roadNodes[Math.floor(Math.random() * roadNodes.length)] ?? stationIdx;
       const path = findRoadPath(start, dest, roadSet);
       const starterBubbles = [
-        "今天天气真好！",
-        "去前面逛逛～",
-        "这条街好漂亮！",
-        "咖啡好香啊～",
-        "听说拉面超赞！",
-        "面包刚出炉诶！",
+        "今天海风很轻",
+        "去前面小巷看看",
+        "咖啡馆飘出香气",
+        "石板街走着舒服",
       ];
       const hasVipAlready = walkersRef.current.some((w) => w.isVip);
-      const makeVip = !hasVipAlready && Math.random() < 0.22;
-      const giveInitialBubble = makeVip || (initialSpread && Math.random() < 0.38);
+      const makeVip = !hasVipAlready && Math.random() < 0.16;
+      const giveInitialBubble = makeVip || (initialSpread && Math.random() < 0.18);
       return {
         path: path.length > 1 ? path : [start, dest],
         stepIdx: 0,
@@ -1053,7 +1051,7 @@ export function SunlitTownCanvas({
         isVip: makeVip,
         vipCooldown: 0,
         bubble: makeVip
-          ? "探店博主来打卡!"
+          ? "专栏评鉴师到访"
           : giveInitialBubble
           ? pickVariedBubble(starterBubbles)
           : undefined,
@@ -1798,17 +1796,15 @@ export function SunlitTownCanvas({
             }
           }
 
-          // Floating clickable island crest above unlocked neighbor big island
+          // Refined serif island crest above unlocked neighbor big island
           ctx.save();
-          ctx.font = `900 ${Math.max(12, Math.round(14 * z))}px ui-sans-serif, system-ui, sans-serif`;
+          ctx.font = `700 ${Math.max(13, Math.round(15.5 * z))}px "Songti SC", "Noto Serif SC", "STSong", Georgia, serif`;
           ctx.textAlign = "center";
           ctx.textBaseline = "middle";
-          ctx.lineWidth = 4;
-          ctx.strokeStyle = "rgba(255, 251, 242, 0.94)";
-          const tag = `${islSummary.name} · 点击切入经营`;
-          ctx.strokeText(tag, otherLayout.ox, otherLayout.oy - 22 * z);
-          ctx.fillStyle = "#0369A1";
-          ctx.fillText(tag, otherLayout.ox, otherLayout.oy - 22 * z);
+          ctx.shadowColor = "rgba(8, 28, 48, 0.55)";
+          ctx.shadowBlur = 8 * z;
+          ctx.fillStyle = "#FFFDF8";
+          ctx.fillText(islSummary.name, otherLayout.ox, otherLayout.oy - 22 * z);
           ctx.restore();
 
           nextNeighborHitboxes.push({
@@ -2278,6 +2274,7 @@ export function SunlitTownCanvas({
         moodColor: string;
         staff: number;
       }[] = [];
+      const shownBubbles: { x: number; y: number }[] = [];
 
       for (let sum = 0; sum <= (GRID_SIZE - 1) * 2; sum++) {
         for (let r = 0; r < GRID_SIZE; r++) {
@@ -2454,6 +2451,17 @@ export function SunlitTownCanvas({
               ctx.stroke();
               ctx.restore();
             }
+            // Spatial de-overlap: keep at most 3 calm, readable visitor whispers on screen at once!
+            let displayBubble: string | undefined = undefined;
+            if (w.bubble && shownBubbles.length < 3) {
+              const overlaps = shownBubbles.some(
+                (b) => Math.abs(b.x - w.x) < 120 && Math.abs(b.y - w.y) < 42
+              );
+              if (!overlaps) {
+                displayBubble = w.bubble;
+                shownBubbles.push({ x: w.x, y: w.y });
+              }
+            }
             drawTownPerson(
               ctx,
               w.x,
@@ -2463,7 +2471,7 @@ export function SunlitTownCanvas({
               w.carryingBag,
               w.walkPhase,
               z,
-              w.bubble
+              displayBubble
             );
             if (w.isVip) {
               // Floating golden crown emblem above VIP blogger (clickable!)
@@ -2616,47 +2624,45 @@ export function SunlitTownCanvas({
         ctx.restore();
       }
 
-      // 5b. Compact Per-Shop Live Status & Revenue Plaques (tucked cleanly under each shop's front plinth)
-      if (propsRef.current.showShopHud && z >= 0.72) {
-        const sc = Math.max(0.82, Math.min(1.12, z));
+      // 5b. Quiet, Refined Per-Shop Status & Revenue Micro-Tags (borderless soft shadow)
+      if (propsRef.current.showShopHud && z >= 0.78) {
+        const sc = Math.max(0.82, Math.min(1.08, z));
         for (const tag of shopHudTags) {
           ctx.save();
-          ctx.font = `800 ${Math.round(9.5 * sc)}px ui-sans-serif, system-ui, sans-serif`;
+          ctx.font = `600 ${Math.round(9.2 * sc)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
           const label = `${tag.mood} ${tag.revText}`;
           const tw = ctx.measureText(label).width;
-          const staffW = 16 * sc;
+          const staffW = 14 * sc;
           const pw = tw + staffW + 14 * sc;
-          const ph = 16 * sc;
+          const ph = 15.5 * sc;
           const bx = tag.x - pw / 2;
           const by = tag.y - ph / 2;
 
-          ctx.fillStyle = "rgba(255, 251, 242, 0.94)";
-          ctx.strokeStyle = "rgba(138, 113, 85, 0.72)";
-          ctx.lineWidth = 1;
+          ctx.shadowColor = "rgba(24, 18, 12, 0.14)";
+          ctx.shadowBlur = 6 * sc;
+          ctx.fillStyle = "rgba(255, 252, 246, 0.86)";
           ctx.beginPath();
-          ctx.roundRect(bx, by, pw, ph, 8 * sc);
+          ctx.roundRect(bx, by, pw, ph, 7.5 * sc);
           ctx.fill();
-          ctx.stroke();
+          ctx.shadowColor = "transparent";
 
-          // Status color dot
+          // Status dot
           ctx.fillStyle = tag.moodColor;
           ctx.beginPath();
-          ctx.arc(bx + 7 * sc, tag.y, 3 * sc, 0, Math.PI * 2);
+          ctx.arc(bx + 6.5 * sc, tag.y, 2.6 * sc, 0, Math.PI * 2);
           ctx.fill();
 
-          // Mood + Revenue text
           ctx.textAlign = "left";
           ctx.textBaseline = "middle";
           ctx.fillStyle = tag.moodColor;
-          ctx.fillText(tag.mood, bx + 12 * sc, tag.y + 0.5);
+          ctx.fillText(tag.mood, bx + 11.5 * sc, tag.y + 0.4);
           const moodW = ctx.measureText(tag.mood + " ").width;
-          ctx.fillStyle = "#1F6E43";
-          ctx.fillText(tag.revText, bx + 12 * sc + moodW, tag.y + 0.5);
+          ctx.fillStyle = "#1E6B40";
+          ctx.fillText(tag.revText, bx + 11.5 * sc + moodW, tag.y + 0.4);
 
-          // Tiny 3-dot staff occupancy indicator on right
-          const dotStart = bx + pw - 16 * sc;
+          const dotStart = bx + pw - 14.5 * sc;
           for (let di = 0; di < 3; di++) {
-            ctx.fillStyle = di < tag.staff ? "#3B82F6" : "#DFD1BA";
+            ctx.fillStyle = di < tag.staff ? "#0284C7" : "rgba(180, 165, 142, 0.45)";
             ctx.beginPath();
             ctx.arc(dotStart + di * 4.5 * sc, tag.y, 1.7 * sc, 0, Math.PI * 2);
             ctx.fill();

@@ -245,7 +245,7 @@ export function GameWorkspace({
     setBellCooldown(20);
     setToast({
       type: "ok",
-      text: "摇响招财铃！大批游客涌入步行街热购中～",
+      text: "已摇响街铃，周边游客正陆续前来",
     });
     void handleInteractEntity({
       kind: "tourist",
@@ -344,43 +344,43 @@ export function GameWorkspace({
           setSelectedCell(null);
           setToast({
             type: "ok",
-            text: "全新海岛开辟成功！已扬帆登岛，快规划新商圈吧",
+            text: "新岛已开辟，可开始规划街区",
           });
         } else if (payload.action === "switch_island") {
           setLiveShopEarned({});
           setSelectedCell(null);
           setToast({
             type: "ok",
-            text: `已切换至「${data.result?.name || "目标岛屿"}」`,
+            text: `当前视角：${data.result?.name || "目标岛屿"}`,
           });
         } else if (payload.action === "update_town_profile") {
           setToast({
             type: "ok",
-            text: `已保存名牌「${data.result?.name}」与迎宾标语！`,
+            text: `已保存名牌「${data.result?.name}」`,
           });
         } else if (payload.action === "like_rival_town") {
           sfx.coin();
           setToast({
             type: "ok",
-            text: `送花点赞成功！收到邻街互访礼 +¥${data.result?.rewardCash || 150}、口碑 +1`,
+            text: `已送花致意，获赠邻街回礼 +¥${data.result?.rewardCash || 150}`,
           });
         } else if (payload.action === "dispatch_fishing") {
           sfx.cycle();
           setToast({
             type: "ok",
-            text: `渔船已启航前往「${data.result?.groundName || "目标渔场"}」，归港即可起网收鱼！`,
+            text: `渔船已驶往${data.result?.groundName || "目标海域"}`,
           });
         } else if (payload.action === "claim_fishing" && data.result?.haul) {
           sfx.coin();
           setToast({
             type: "ok",
-            text: `起网大丰收！售得 +¥${data.result.haul.totalValue}，全岛餐饮激活「鲜鱼直供 +15%」`,
+            text: `渔船归港，售得 +¥${data.result.haul.totalValue} · ${data.result.haul.totalScore || 0} 分`,
           });
         } else if (payload.action === "upgrade_fishing_boat") {
           sfx.build();
           setToast({
             type: "ok",
-            text: `船坞升级成功！渔船升至 Lv.${data.result?.boatLevel}「${data.result?.boatName}」`,
+            text: `船坞改装完成：${data.result?.boatLevel} 级${data.result?.boatName}`,
           });
         } else if (payload.action === "expand_land") {
           sfx.cycle();
@@ -575,20 +575,22 @@ export function GameWorkspace({
         <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
           {!topCollapsed ? (
             <div className="flex flex-col items-center">
-              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFFBF2]/72 px-4 py-2 shadow-[0_8px_28px_rgba(24,20,16,0.14)] backdrop-blur-md">
-            {/* Left: Street Identity & Core Economy */}
+              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFFDF8]/76 px-5 py-2 shadow-[0_6px_24px_rgba(24,20,16,0.1)] backdrop-blur-md">
+            {/* Left: Street Identity & Core Economy (Editorial Serif + Hairline Dividers) */}
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <div className="flex items-center gap-2 pr-2">
-                <span className="text-[15px] font-black tracking-tight text-[#2D2218]">
+              <div className="flex items-baseline gap-2 pr-1">
+                <span className="font-display text-[16px] font-bold tracking-wider text-[#261E16]">
                   {town.name}
                 </span>
-                <span className="text-[11px] font-extrabold text-[#216635]">
+                <span className="text-[11px] font-semibold tracking-wide text-[#2A6B45]">
                   {town.analysis.townRank.title}
                 </span>
               </div>
 
+              <span className="h-3.5 w-px bg-[#3A2D22]/15" />
+
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[15px] font-black tabular-nums text-[#1E6B40]">
+                <span className="font-mono text-[14.5px] font-bold tabular-nums text-[#1E6B40]">
                   ¥{displayCash.toLocaleString()}
                 </span>
                 {town.cash < 500 && (
@@ -600,38 +602,43 @@ export function GameWorkspace({
                         { cellIndex: -1, text: "周转借款 +¥2000", color: "#34D399" }
                       )
                     }
-                    className="px-1.5 py-0.5 text-[11px] font-extrabold text-rose-700 transition hover:scale-105"
+                    className="px-1.5 py-0.5 text-[11px] font-bold text-rose-700 transition hover:scale-105"
                   >
                     周转借款
                   </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-1 font-bold text-[#9C6514]">
+              <span className="h-3.5 w-px bg-[#3A2D22]/15" />
+
+              <div className="flex items-center gap-1 font-semibold text-[#9C6514]">
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
                 <span className="font-mono tabular-nums">{town.reputation}</span>
               </div>
 
+              <span className="h-3.5 w-px bg-[#3A2D22]/15" />
+
               <div className="flex items-center gap-2 text-[#4A3B2F]">
-                <span className="font-bold">第 {town.day} 天</span>
-                <span className="text-[11px] font-bold text-[#6E5338]">
+                <span className="font-semibold">第 {town.day} 日</span>
+                <span className="text-[11px] font-medium text-[#6E5338]">
                   {weatherDef.name}
                 </span>
               </div>
 
               <div className="hidden items-center gap-2.5 text-[11px] text-[#5B4D40] lg:flex">
-                <span className="flex items-center gap-1 font-semibold">
+                <span className="h-3.5 w-px bg-[#3A2D22]/15" />
+                <span className="flex items-center gap-1 font-medium">
                   <Users className="h-3.5 w-3.5 text-[#2E6996]" />
-                  {town.analysis.totalVisitors}人
+                  {town.analysis.totalVisitors}
                 </span>
-                <span className="font-mono font-bold tabular-nums text-[#1E6B40]">
-                  日净
+                <span className="font-mono font-semibold tabular-nums text-[#1E6B40]">
+                  日净{" "}
                   {town.analysis.totalExpectedProfit >= 0
                     ? `+¥${town.analysis.totalExpectedProfit}`
                     : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
                 </span>
-                <span className="font-mono font-semibold text-[#6E5E4F]">
-                  资产¥{Math.round(town.netWorth).toLocaleString()}
+                <span className="font-mono text-[#6E5E4F]">
+                  资产 ¥{Math.round(town.netWorth).toLocaleString()}
                 </span>
               </div>
             </div>

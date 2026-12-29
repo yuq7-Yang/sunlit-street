@@ -21,6 +21,10 @@ body,
     "Noto Sans SC", system-ui, sans-serif;
 }
 
+.font-display {
+  font-family: "Songti SC", "Noto Serif SC", "STSong", "SimSun", Georgia, serif;
+}
+
 .tabular-nums {
   font-variant-numeric: tabular-nums;
 }

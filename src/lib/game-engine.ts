@@ -1910,18 +1910,21 @@ export function claimFishingHaul(userId: string, skillBonusPct = 0) {
       totalValue: Math.round(it.totalValue * bonusMult),
     }));
     const finalTotalValue = boostedItems.reduce((sum, it) => sum + it.totalValue, 0);
+    const finalTotalScore = Math.round(haul.totalScore * bonusMult);
     const discovered = new Set(fishing.discoveredSpecies);
     for (const it of boostedItems) discovered.add(it.speciesId);
 
     fishing.activeVoyage = null;
     fishing.totalTrips += 1;
     fishing.totalEarned += finalTotalValue;
+    fishing.totalScore = (fishing.totalScore || 0) + finalTotalScore;
     fishing.freshSupplyUntilDay = town.day + 1;
     fishing.discoveredSpecies = Array.from(discovered);
     fishing.lastCatch = {
       groundName: ground.name,
       items: boostedItems,
       totalValue: finalTotalValue,
+      totalScore: finalTotalScore,
       repBonus: haul.repBonus + (safeBonusPct >= 35 ? 1 : 0),
       claimedAt: nowMs,
     };

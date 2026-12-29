@@ -147,50 +147,53 @@ export function drawLockedIslandOverlay(
   ctx.ellipse(cx, cy, gridW * 0.62, gridH * 0.62, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  const bob = Math.sin(t * 2.2) * 3 * z;
-  const py = cy - 12 * z + bob;
-  const cardW = Math.max(220, 270 * z);
-  const cardH = Math.max(82, 96 * z);
+  const bob = Math.sin(t * 1.8) * 2.5 * z;
+  const py = cy - 10 * z + bob;
+  const cardW = Math.max(226, 268 * z);
+  const cardH = Math.max(84, 96 * z);
 
-  // Translucent floating frosted banner (clean & immediately legible)
+  // Refined borderless frosted-parchment nautical plaque (subtle shadow, zero harsh border)
+  ctx.shadowColor = "rgba(8, 24, 42, 0.24)";
+  ctx.shadowBlur = 18 * z;
+  ctx.shadowOffsetY = 6 * z;
   ctx.fillStyle = info.canUnlock
-    ? "rgba(255, 251, 235, 0.94)"
-    : "rgba(255, 251, 245, 0.88)";
-  ctx.strokeStyle = info.canUnlock
-    ? "rgba(217, 119, 6, 0.85)"
-    : "rgba(148, 163, 184, 0.65)";
-  ctx.lineWidth = info.canUnlock ? 2.4 : 1.5;
+    ? "rgba(255, 252, 244, 0.94)"
+    : "rgba(255, 252, 246, 0.86)";
   ctx.beginPath();
-  ctx.roundRect(cx - cardW / 2, py - cardH / 2, cardW, cardH, 16 * z);
+  ctx.roundRect(cx - cardW / 2, py - cardH / 2, cardW, cardH, 14 * z);
   ctx.fill();
-  ctx.stroke();
+  ctx.shadowColor = "transparent";
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
 
-  // Title line
-  ctx.font = `900 ${Math.max(13, Math.round(16 * z))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillStyle = info.canUnlock ? "#B45309" : "#334155";
-  ctx.fillText(
-    info.canUnlock ? `⛵ ${info.name} · 可开辟！` : `🔒 ${info.name} · 待开辟`,
-    cx,
-    py - 20 * z
-  );
+  // Refined serif island title
+  ctx.font = `700 ${Math.max(14, Math.round(16.5 * z))}px "Songti SC", "Noto Serif SC", "STSong", Georgia, serif`;
+  ctx.fillStyle = info.canUnlock ? "#92400E" : "#1E293B";
+  ctx.fillText(info.name, cx, py - 21 * z);
 
-  // Subtitle / requirement line
-  ctx.font = `700 ${Math.max(10, Math.round(11.5 * z))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillStyle = info.canUnlock ? "#15803D" : "#64748B";
+  // Hairline divider
+  ctx.strokeStyle = info.canUnlock ? "rgba(180, 83, 9, 0.22)" : "rgba(71, 85, 105, 0.18)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(cx - cardW * 0.28, py - 7 * z);
+  ctx.lineTo(cx + cardW * 0.28, py - 7 * z);
+  ctx.stroke();
+
+  // Status / requirement line (calm, grounded typography)
+  ctx.font = `600 ${Math.max(10.5, Math.round(11.5 * z))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  ctx.fillStyle = info.canUnlock ? "#15803D" : "#475569";
   ctx.fillText(
     info.canUnlock
-      ? `点击此岛立即扬帆开辟（¥${info.unlockCash.toLocaleString()}）`
-      : info.prereqText,
+      ? `可启航开辟 · 经费 ¥${info.unlockCash.toLocaleString()}`
+      : `待开辟 · ${info.prereqText}`,
     cx,
-    py + 5 * z
+    py + 9 * z
   );
 
-  ctx.font = `600 ${Math.max(9.5, Math.round(10.5 * z))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.font = `500 ${Math.max(9.5, Math.round(10.5 * z))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
   ctx.fillStyle = "#78716C";
-  ctx.fillText(info.subtitle, cx, py + 26 * z);
+  ctx.fillText(info.subtitle, cx, py + 27 * z);
   ctx.restore();
 }
 
@@ -287,26 +290,33 @@ export function drawFishingBoat(
     ctx.stroke();
   }
 
-  // Crisp floating status label (borderless, legible on any ocean)
+  // Refined borderless frosted maritime tag (no emoji clutter, no thick white stroke)
   const label =
     status.state === "ready"
-      ? "🐟 满载归港 · 点击收鱼!"
+      ? "满舱返港 · 点击收网"
       : status.state === "sailing"
-      ? `🎣 远海捕捞中 ${status.remainSec}s`
-      : `⚓ 渔船 Lv.${status.boatLevel} · 点击出海`;
-  ctx.font = `900 ${Math.max(10.5, Math.round(11.5 * z))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.lineWidth = 3.8;
-  ctx.strokeStyle = "rgba(255, 251, 242, 0.96)";
-  ctx.strokeText(label, bx, by - labelOffsetY);
+      ? `远海捕捞 · ${status.remainSec}s`
+      : `渔港 · ${status.boatLevel}级渔船`;
+  ctx.font = `600 ${Math.max(10, Math.round(11 * z))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+  const tw = ctx.measureText(label).width + 16 * z;
+  const th = 19 * z;
+  const ty = by - labelOffsetY;
+
+  ctx.shadowColor = "rgba(4, 18, 34, 0.35)";
+  ctx.shadowBlur = 8 * z;
   ctx.fillStyle =
     status.state === "ready"
-      ? "#B45309"
-      : status.state === "sailing"
-      ? "#0369A1"
-      : "#1E3A5F";
-  ctx.fillText(label, bx, by - labelOffsetY);
+      ? "rgba(180, 83, 9, 0.9)"
+      : "rgba(9, 32, 54, 0.76)";
+  ctx.beginPath();
+  ctx.roundRect(bx - tw * 0.5, ty - th * 0.5, tw, th, 9.5 * z);
+  ctx.fill();
+  ctx.shadowColor = "transparent";
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = status.state === "ready" ? "#FEF3C7" : "#F0F9FF";
+  ctx.fillText(label, bx, ty + 0.5);
 
   ctx.restore();
   return { x: bx, y: by - 12 * z, radius: Math.max(46, 56 * z) };
@@ -2381,22 +2391,25 @@ export function drawTownPerson(
     ctx.strokeRect(x + 4.1 * sc, y - 8.8 * sc + bounce, 4.3 * sc, 5.0 * sc);
   }
 
-  // Subtle warm paper speech bubble
+  // Subtle, refined translucent warm-ivory whisper bubble (no heavy dark outline)
   if (bubble) {
-    ctx.font = `700 ${Math.round(9.5 * sc)}px ui-sans-serif, system-ui, sans-serif`;
-    const tw = ctx.measureText(bubble).width + 10 * sc;
-    const bh = 14.5 * sc;
-    ctx.fillStyle = "rgba(255, 251, 242, 0.96)";
-    ctx.strokeStyle = "#8A7155";
-    ctx.lineWidth = 1;
+    ctx.font = `500 ${Math.round(9.5 * sc)}px "PingFang SC", "Microsoft YaHei", sans-serif`;
+    const tw = ctx.measureText(bubble).width + 12 * sc;
+    const bh = 16 * sc;
+    const by = y - 35 * sc + bounce;
+    ctx.shadowColor = "rgba(24, 20, 14, 0.16)";
+    ctx.shadowBlur = 6 * sc;
+    ctx.shadowOffsetY = 2 * sc;
+    ctx.fillStyle = "rgba(255, 252, 246, 0.9)";
     ctx.beginPath();
-    ctx.roundRect(x - tw / 2, y - 35 * sc + bounce, tw, bh, 7 * sc);
+    ctx.roundRect(x - tw / 2, by, tw, bh, 8 * sc);
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = "#3A2D22";
+    ctx.shadowColor = "transparent";
+
+    ctx.fillStyle = "#3F3226";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(bubble, x, y - 35 * sc + bh / 2 + bounce);
+    ctx.fillText(bubble, x, by + bh / 2 + 0.3);
   }
   ctx.restore();
 }

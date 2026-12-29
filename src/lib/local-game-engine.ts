@@ -1187,18 +1187,21 @@ export function applyLocalAction(
       totalValue: Math.round(it.totalValue * bonusMult),
     }));
     const finalTotalValue = boostedItems.reduce((sum, it) => sum + it.totalValue, 0);
+    const finalTotalScore = Math.round(haul.totalScore * bonusMult);
     const disc = new Set(fishing.discoveredSpecies);
     for (const it of boostedItems) disc.add(it.speciesId);
 
     fishing.activeVoyage = null;
     fishing.totalTrips += 1;
     fishing.totalEarned += finalTotalValue;
+    fishing.totalScore = (fishing.totalScore || 0) + finalTotalScore;
     fishing.freshSupplyUntilDay = next.day + 1;
     fishing.discoveredSpecies = Array.from(disc);
     fishing.lastCatch = {
       groundName: ground.name,
       items: boostedItems,
       totalValue: finalTotalValue,
+      totalScore: finalTotalScore,
       repBonus: haul.repBonus + (safeBonusPct >= 35 ? 1 : 0),
       claimedAt: nowMs,
     };

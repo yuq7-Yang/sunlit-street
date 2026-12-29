@@ -681,19 +681,21 @@ export function H5GameApp() {
         <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
           {!topCollapsed ? (
             <div className="flex flex-col items-center">
-              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFFBF2]/72 px-3.5 py-1.5 shadow-[0_8px_24px_rgba(24,20,16,0.14)] backdrop-blur-md">
+              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFFDF8]/76 px-4 py-1.5 shadow-[0_6px_22px_rgba(24,20,16,0.1)] backdrop-blur-md">
             <div className="flex flex-wrap items-center gap-2.5 text-xs">
-              <div className="flex items-center gap-1.5 pr-2">
-                <span className="text-sm font-black tracking-tight text-[#2D2218]">
+              <div className="flex items-baseline gap-1.5 pr-1">
+                <span className="font-display text-[15px] font-bold tracking-wider text-[#261E16]">
                   {town.name}
                 </span>
-                <span className="text-[10px] font-extrabold text-[#216635]">
+                <span className="text-[10.5px] font-semibold text-[#2A6B45]">
                   {town.analysis.townRank.title}
                 </span>
               </div>
 
+              <span className="h-3.5 w-px bg-[#3A2D22]/15" />
+
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-sm font-black tabular-nums text-[#1E6B40]">
+                <span className="font-mono text-sm font-bold tabular-nums text-[#1E6B40]">
                   ¥{town.cash.toLocaleString()}
                 </span>
                 {town.cash < 500 && (
@@ -704,21 +706,25 @@ export function H5GameApp() {
                         { cellIndex: -1, text: "周转借款 +¥2000", color: "#34D399" }
                       )
                     }
-                    className="px-1.5 py-0.5 text-[10px] font-extrabold text-rose-700"
+                    className="px-1.5 py-0.5 text-[10px] font-bold text-rose-700"
                   >
                     周转借款
                   </button>
                 )}
               </div>
 
-              <div className="flex items-center gap-1 font-bold text-[#9C6514]">
+              <span className="h-3.5 w-px bg-[#3A2D22]/15" />
+
+              <div className="flex items-center gap-1 font-semibold text-[#9C6514]">
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
                 <span className="font-mono tabular-nums">{town.reputation}</span>
               </div>
 
+              <span className="h-3.5 w-px bg-[#3A2D22]/15" />
+
               <div className="flex items-center gap-1.5 text-[#4A3B2F]">
-                <span className="font-bold">第{town.day}天</span>
-                <span className="text-[10px] font-bold text-[#6E5338]">
+                <span className="font-semibold">第 {town.day} 日</span>
+                <span className="text-[10.5px] font-medium text-[#6E5338]">
                   {weatherDef.name}
                 </span>
               </div>
