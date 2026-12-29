@@ -116,7 +116,7 @@ export async function POST(req: Request) {
         );
         break;
       case "claim_fishing":
-        result = claimFishingHaul(user.id);
+        result = claimFishingHaul(user.id, Number(body.skillBonusPct || 0));
         break;
       case "upgrade_fishing_boat":
         result = upgradeFishingBoat(user.id);

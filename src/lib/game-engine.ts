@@ -1884,7 +1884,8 @@ export function dispatchFishingVoyage(userId: string, groundId: FishingGroundId)
   });
 }
 
-export function claimFishingHaul(userId: string) {
+export function claimFishingHaul(userId: string, skillBonusPct = 0) {
+  const safeBonusPct = Math.max(0, Math.min(50, Math.round(Number(skillBonusPct) || 0)));
   return withTransaction((db) => {
     const town = getTownRow(db, userId);
     const fishing = parseFishingState(town.fishing_json);
@@ -1892,7 +1893,9 @@ export function claimFishingHaul(userId: string) {
       throw new Error("当前没有返航的渔船可收网");
     }
     const nowMs = Date.now();
-    if (nowMs + 800 < fishing.activeVoyage.endsAt) {
+    // Allow early harvest if player actively caught fish via sonar net (skillBonusPct >= 30), else require voyage timer
+    const allowEarly = safeBonusPct >= 30 && nowMs - fishing.activeVoyage.startedAt >= 5000;
+    if (!allowEarly && nowMs + 800 < fishing.activeVoyage.endsAt) {
       const remain = Math.ceil((fishing.activeVoyage.endsAt - nowMs) / 1000);
       throw new Error(`渔船仍在海上作业，还需约 ${remain} 秒返航`);
     }
@@ -1901,26 +1904,32 @@ export function claimFishingHaul(userId: string) {
       FISHING_GROUNDS.find((g) => g.id === fishing.activeVoyage!.groundId) ||
       FISHING_GROUNDS[0];
     const haul = rollFishingHaul(ground.id, fishing.boatLevel);
+    const bonusMult = 1 + safeBonusPct / 100;
+    const boostedItems = haul.items.map((it) => ({
+      ...it,
+      totalValue: Math.round(it.totalValue * bonusMult),
+    }));
+    const finalTotalValue = boostedItems.reduce((sum, it) => sum + it.totalValue, 0);
     const discovered = new Set(fishing.discoveredSpecies);
-    for (const it of haul.items) discovered.add(it.speciesId);
+    for (const it of boostedItems) discovered.add(it.speciesId);
 
     fishing.activeVoyage = null;
     fishing.totalTrips += 1;
-    fishing.totalEarned += haul.totalValue;
+    fishing.totalEarned += finalTotalValue;
     fishing.freshSupplyUntilDay = town.day + 1;
     fishing.discoveredSpecies = Array.from(discovered);
     fishing.lastCatch = {
       groundName: ground.name,
-      items: haul.items,
-      totalValue: haul.totalValue,
-      repBonus: haul.repBonus,
+      items: boostedItems,
+      totalValue: finalTotalValue,
+      repBonus: haul.repBonus + (safeBonusPct >= 35 ? 1 : 0),
       claimedAt: nowMs,
     };
 
     const { activeIsland, islands } = parseTownIslands(town);
     const grid = islands[activeIsland]!.grid;
-    const newCash = town.cash + haul.totalValue;
-    const newRep = Math.min(100, town.reputation + haul.repBonus);
+    const newCash = town.cash + finalTotalValue;
+    const newRep = Math.min(100, town.reputation + fishing.lastCatch.repBonus);
     const nowIso = new Date().toISOString();
 
     db.prepare(
@@ -1939,12 +1948,12 @@ export function claimFishingHaul(userId: string) {
       `log_${crypto.randomBytes(6).toString("hex")}`,
       town.id,
       town.day,
-      `「${ground.name}」满载归港！渔获售得 +¥${haul.totalValue}，全岛餐饮获得「鲜鱼直供 +15%」`,
-      haul.totalValue,
+      `「${ground.name}」满载归港！渔获售得 +¥${finalTotalValue}${safeBonusPct > 0 ? `（含手动撒网 +${safeBonusPct}%）` : ""}，全岛餐饮「鲜鱼直供 +15%」`,
+      finalTotalValue,
       nowIso
     );
 
-    return { haul: fishing.lastCatch };
+    return { haul: fishing.lastCatch, skillBonusPct: safeBonusPct };
   });
 }
 

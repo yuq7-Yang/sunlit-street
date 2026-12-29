@@ -209,13 +209,15 @@ export function drawFishingBoat(
     remainSec: number;
     groundName?: string;
   },
-  t: number
+  t: number,
+  trawlerImg?: HTMLImageElement
 ): FishingBoatHitbox {
   const sailingShiftX = status.state === "sailing" ? -42 * z + Math.sin(t * 0.9) * 18 * z : 0;
   const sailingShiftY = status.state === "sailing" ? 26 * z + Math.cos(t * 0.7) * 8 * z : 0;
   const bob = Math.sin(t * 2.6) * 2.6 * z;
   const bx = baseX + sailingShiftX;
   const by = baseY + sailingShiftY + bob;
+  const sc = 1 + (status.boatLevel - 1) * 0.06;
 
   ctx.save();
   // Animated ocean wake & shimmer ripples around hull
@@ -226,10 +228,10 @@ export function drawFishingBoat(
       ctx.lineWidth = (2.2 - p) * z;
       ctx.beginPath();
       ctx.ellipse(
-        bx + (14 + p * 30) * z,
+        bx + (18 + p * 34) * z,
         by + (6 - p * 8) * z,
-        (12 + p * 12) * z,
-        (4 + p * 5) * z,
+        (14 + p * 14) * z,
+        (4.5 + p * 5.5) * z,
         -0.25,
         0,
         Math.PI * 2
@@ -240,87 +242,74 @@ export function drawFishingBoat(
     ctx.strokeStyle =
       status.state === "ready"
         ? `rgba(253, 224, 71, ${0.55 + 0.35 * Math.sin(t * 5)})`
-        : "rgba(255, 255, 255, 0.55)";
+        : "rgba(255, 255, 255, 0.52)";
     ctx.lineWidth = (status.state === "ready" ? 2.6 : 1.5) * z;
     ctx.beginPath();
-    ctx.ellipse(bx, by + 7 * z, 28 * z, 10 * z, 0, 0, Math.PI * 2);
+    ctx.ellipse(bx, by + 10 * z, 38 * z * sc, 13 * z * sc, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Boat hull shadow
-  ctx.fillStyle = "rgba(8, 30, 52, 0.3)";
+  // Boat hull water reflection shadow
+  ctx.fillStyle = "rgba(8, 30, 52, 0.28)";
   ctx.beginPath();
-  ctx.ellipse(bx, by + 8 * z, 24 * z, 8.5 * z, 0, 0, Math.PI * 2);
+  ctx.ellipse(bx, by + 11 * z, 34 * z * sc, 11 * z * sc, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Trawler wooden & navy hull (grows richer with boatLevel!)
-  const sc = 1 + (status.boatLevel - 1) * 0.06;
-  ctx.fillStyle = status.boatLevel >= 4 ? "#B45309" : "#1E3A5F";
-  ctx.strokeStyle = "#FFFBEB";
-  ctx.lineWidth = 1.4 * z;
-  ctx.beginPath();
-  ctx.moveTo(bx - 22 * z * sc, by);
-  ctx.lineTo(bx + 20 * z * sc, by - 2 * z * sc);
-  ctx.lineTo(bx + 14 * z * sc, by + 8.5 * z * sc);
-  ctx.lineTo(bx - 16 * z * sc, by + 8.5 * z * sc);
-  ctx.closePath();
-  ctx.fill();
-  ctx.stroke();
+  const hasImg = Boolean(
+    trawlerImg && trawlerImg.complete && trawlerImg.naturalWidth > 0
+  );
+  let labelOffsetY = 38 * z * sc;
 
-  // Deck stripe
-  ctx.fillStyle = status.boatLevel >= 3 ? "#F59E0B" : "#E11D48";
-  ctx.fillRect(bx - 16 * z * sc, by + 1 * z, 30 * z * sc, 2.8 * z);
+  if (hasImg && trawlerImg) {
+    const bw = 92 * z * sc;
+    const bh = bw * (trawlerImg.naturalHeight / trawlerImg.naturalWidth);
+    const pitch = Math.sin(t * 2.1) * 0.04;
+    ctx.save();
+    ctx.translate(bx, by - bh * 0.24);
+    ctx.rotate(pitch);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(trawlerImg, -bw * 0.5, -bh * 0.5, bw, bh);
+    ctx.restore();
+    labelOffsetY = bh * 0.78 + 8 * z;
+  } else {
+    // Fallback vector boat while PNG loads
+    ctx.fillStyle = status.boatLevel >= 4 ? "#B45309" : "#1E3A5F";
+    ctx.strokeStyle = "#FFFBEB";
+    ctx.lineWidth = 1.4 * z;
+    ctx.beginPath();
+    ctx.moveTo(bx - 22 * z * sc, by);
+    ctx.lineTo(bx + 20 * z * sc, by - 2 * z * sc);
+    ctx.lineTo(bx + 14 * z * sc, by + 8.5 * z * sc);
+    ctx.lineTo(bx - 16 * z * sc, by + 8.5 * z * sc);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
-  // White pilothouse cabin
-  ctx.fillStyle = "#FFFDF7";
-  ctx.strokeStyle = "#64748B";
-  ctx.lineWidth = 1.1 * z;
-  ctx.fillRect(bx - 7 * z * sc, by - 12 * z * sc, 13 * z * sc, 12 * z * sc);
-  ctx.strokeRect(bx - 7 * z * sc, by - 12 * z * sc, 13 * z * sc, 12 * z * sc);
-  // Glowing blue cabin window
-  ctx.fillStyle = "#38BDF8";
-  ctx.fillRect(bx - 4.5 * z * sc, by - 9.5 * z * sc, 8 * z * sc, 4.5 * z * sc);
-
-  // Mast & fluttering fishing pennant
-  ctx.strokeStyle = "#5C4329";
-  ctx.lineWidth = 2 * z;
-  ctx.beginPath();
-  ctx.moveTo(bx + 1 * z, by - 12 * z * sc);
-  ctx.lineTo(bx + 1 * z, by - 28 * z * sc);
-  ctx.stroke();
-
-  const wave = Math.sin(t * 5.2) * 2.5 * z;
-  ctx.fillStyle = status.state === "ready" ? "#FACC15" : "#0EA5E9";
-  ctx.beginPath();
-  ctx.moveTo(bx + 1 * z, by - 28 * z * sc);
-  ctx.lineTo(bx + 14 * z, by - 24 * z * sc + wave);
-  ctx.lineTo(bx + 1 * z, by - 20 * z * sc);
-  ctx.closePath();
-  ctx.fill();
-
-  // Crisp floating status label (no heavy box border, legible on any ocean)
+  // Crisp floating status label (borderless, legible on any ocean)
   const label =
     status.state === "ready"
       ? "🐟 满载归港 · 点击收鱼!"
       : status.state === "sailing"
-      ? `🎣 出海捕捞中 ${status.remainSec}s`
+      ? `🎣 远海捕捞中 ${status.remainSec}s`
       : `⚓ 渔船 Lv.${status.boatLevel} · 点击出海`;
   ctx.font = `900 ${Math.max(10.5, Math.round(11.5 * z))}px ui-sans-serif, system-ui, sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.lineWidth = 3.6;
+  ctx.lineWidth = 3.8;
   ctx.strokeStyle = "rgba(255, 251, 242, 0.96)";
-  ctx.strokeText(label, bx, by - 37 * z * sc);
+  ctx.strokeText(label, bx, by - labelOffsetY);
   ctx.fillStyle =
     status.state === "ready"
       ? "#B45309"
       : status.state === "sailing"
       ? "#0369A1"
       : "#1E3A5F";
-  ctx.fillText(label, bx, by - 37 * z * sc);
+  ctx.fillText(label, bx, by - labelOffsetY);
 
   ctx.restore();
-  return { x: bx, y: by - 8 * z, radius: Math.max(36, 44 * z) };
+  return { x: bx, y: by - 12 * z, radius: Math.max(46, 56 * z) };
 }
 
 /**

@@ -300,6 +300,7 @@ export function SunlitTownCanvas({
   const spritesRef = useRef<Partial<Record<TileKind, HTMLImageElement>>>({});
   const bgImagesRef = useRef<Partial<Record<TownThemeId, HTMLImageElement>>>({});
   const islandImagesRef = useRef<Partial<Record<IslandId, HTMLImageElement>>>({});
+  const trawlerImgRef = useRef<HTMLImageElement | null>(null);
   const neighborHitboxesRef = useRef<NeighborIslandHitbox[]>([]);
   const fishingHitboxRef = useRef<FishingBoatHitbox | null>(null);
   const hoveredRef = useRef<number | null>(null);
@@ -448,7 +449,7 @@ export function SunlitTownCanvas({
       };
     });
 
-    // Preload all 3 photorealistic 3D aerial island terrain landmasses
+    // Preload all 3 photorealistic 3D aerial island terrain landmasses + 3D fishing trawler
     const islandIds: IslandId[] = ["sunlit_main", "sakura_onsen", "golden_harbor"];
     islandIds.forEach((iid) => {
       const im = new Image();
@@ -457,6 +458,11 @@ export function SunlitTownCanvas({
         islandImagesRef.current = { ...islandImagesRef.current, [iid]: im };
       };
     });
+    const trawler = new Image();
+    trawler.src = "./town/fishing-trawler.png";
+    trawler.onload = () => {
+      trawlerImgRef.current = trawler;
+    };
   }, []);
 
   // Detect building upgrades / new builds to trigger a juicy spring-bounce animation!
@@ -2562,7 +2568,8 @@ export function SunlitTownCanvas({
         oy + gridH * 1.03,
         z,
         boatStatus,
-        t
+        t,
+        trawlerImgRef.current || undefined
       );
 
       // 5. Crisp Floating Tooltips & Compact Status Pips (never obstructing 3D rooftops)

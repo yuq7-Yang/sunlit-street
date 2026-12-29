@@ -1898,7 +1898,9 @@ export function H5GameApp() {
           onDispatch={(groundId: FishingGroundId) =>
             runAction({ action: "dispatch_fishing", groundId })
           }
-          onClaim={() => runAction({ action: "claim_fishing" })}
+          onClaim={(skillBonusPct: number) =>
+            runAction({ action: "claim_fishing", skillBonusPct })
+          }
           onUpgradeBoat={() =>
             runAction({ action: "upgrade_fishing_boat" })
           }

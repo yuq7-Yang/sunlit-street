@@ -1783,7 +1783,9 @@ export function GameWorkspace({
           onDispatch={(groundId: FishingGroundId) =>
             dispatchAction({ action: "dispatch_fishing", groundId })
           }
-          onClaim={() => dispatchAction({ action: "claim_fishing" })}
+          onClaim={(skillBonusPct: number) =>
+            dispatchAction({ action: "claim_fishing", skillBonusPct })
+          }
           onUpgradeBoat={() =>
             dispatchAction({ action: "upgrade_fishing_boat" })
           }

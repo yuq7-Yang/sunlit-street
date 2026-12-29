@@ -1158,6 +1158,10 @@ export function applyLocalAction(
   }
 
   if (action === "claim_fishing") {
+    const safeBonusPct = Math.max(
+      0,
+      Math.min(50, Math.round(Number(payload.skillBonusPct || 0)))
+    );
     const fishing: FishingState = {
       ...createDefaultFishingState(),
       ...(next.fishing || {}),
@@ -1167,7 +1171,9 @@ export function applyLocalAction(
       return { next: prev, newlyCompleted: [], error: "当前没有可收网的渔船" };
     }
     const nowMs = Date.now();
-    if (nowMs + 800 < fishing.activeVoyage.endsAt) {
+    const allowEarly =
+      safeBonusPct >= 30 && nowMs - fishing.activeVoyage.startedAt >= 5000;
+    if (!allowEarly && nowMs + 800 < fishing.activeVoyage.endsAt) {
       const remain = Math.ceil((fishing.activeVoyage.endsAt - nowMs) / 1000);
       return { next: prev, newlyCompleted: [], error: `渔船仍在捕捞中，还需 ${remain} 秒返航` };
     }
@@ -1175,25 +1181,34 @@ export function applyLocalAction(
       FISHING_GROUNDS.find((g) => g.id === fishing.activeVoyage!.groundId) ||
       FISHING_GROUNDS[0];
     const haul = rollFishingHaul(ground.id, fishing.boatLevel);
+    const bonusMult = 1 + safeBonusPct / 100;
+    const boostedItems = haul.items.map((it) => ({
+      ...it,
+      totalValue: Math.round(it.totalValue * bonusMult),
+    }));
+    const finalTotalValue = boostedItems.reduce((sum, it) => sum + it.totalValue, 0);
     const disc = new Set(fishing.discoveredSpecies);
-    for (const it of haul.items) disc.add(it.speciesId);
+    for (const it of boostedItems) disc.add(it.speciesId);
 
     fishing.activeVoyage = null;
     fishing.totalTrips += 1;
-    fishing.totalEarned += haul.totalValue;
+    fishing.totalEarned += finalTotalValue;
     fishing.freshSupplyUntilDay = next.day + 1;
     fishing.discoveredSpecies = Array.from(disc);
     fishing.lastCatch = {
       groundName: ground.name,
-      items: haul.items,
-      totalValue: haul.totalValue,
-      repBonus: haul.repBonus,
+      items: boostedItems,
+      totalValue: finalTotalValue,
+      repBonus: haul.repBonus + (safeBonusPct >= 35 ? 1 : 0),
       claimedAt: nowMs,
     };
-    next.cash += haul.totalValue;
-    next.reputation = Math.min(100, next.reputation + haul.repBonus);
+    next.cash += finalTotalValue;
+    next.reputation = Math.min(100, next.reputation + fishing.lastCatch.repBonus);
     next.fishing = fishing;
-    pushLog(`「${ground.name}」满载归港，渔获售得 +¥${haul.totalValue}`, haul.totalValue);
+    pushLog(
+      `「${ground.name}」满载归港，渔获售得 +¥${finalTotalValue}${safeBonusPct > 0 ? `（含手动撒网 +${safeBonusPct}%）` : ""}`,
+      finalTotalValue
+    );
     return { next, newlyCompleted: [] };
   }
 
