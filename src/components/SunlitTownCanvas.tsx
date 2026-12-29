@@ -13,14 +13,18 @@ import {
 } from "@/lib/game-config";
 import {
   drawBuildingFallbackPlinth,
+  drawConnectedNeighborIslands,
   drawGroundTile,
   drawIslandFoundation,
   drawIslandRimLandmarks,
   drawIsoDiamond,
   drawMeadowDecor,
+  drawOrganicIslandLandscape,
   drawPerimeterTree,
+  drawProcedural3DBuilding,
   drawRoadTile,
   drawTownPerson,
+  type NeighborIslandHitbox,
 } from "@/lib/town-renderer";
 import type { TownDTO } from "./types";
 
@@ -98,7 +102,7 @@ interface Petal {
   size: number;
 }
 
-const SPRITE_KINDS: Exclude<TileKind, "road">[] = [
+const SPRITE_KINDS: Exclude<TileKind, "road" | "villa" | "onsen">[] = [
   "station",
   "cafe",
   "bakery",
@@ -107,12 +111,14 @@ const SPRITE_KINDS: Exclude<TileKind, "road">[] = [
   "park",
   "boutique",
   "cinema",
+  "ferris",
   "monument",
 ];
 
 // Scale factor relative to tileW so each 512x512 cobblestone base locks flush to the diamond tile
 const SPRITE_SCALE: Record<Exclude<TileKind, "road">, number> = {
   station: 1.07,
+  villa: 1.07,
   cafe: 1.07,
   bakery: 1.07,
   ramen: 1.07,
@@ -120,6 +126,8 @@ const SPRITE_SCALE: Record<Exclude<TileKind, "road">, number> = {
   park: 1.07,
   boutique: 1.07,
   cinema: 1.07,
+  onsen: 1.07,
+  ferris: 1.18,
   monument: 1.09,
 };
 
@@ -138,6 +146,7 @@ const HAIRS = ["#2F2620", "#593E2B", "#825432", "#262C36", "#9E6A3B"];
 
 // Varied personality-filled visitor speech bubbles per building & context!
 const SHOP_BUBBLES: Record<TileKind, string[]> = {
+  villa: ["海景房真舒服!", "邻里好热闹~", "出门就能逛街", "住这太幸福了", "早安晴空岛!"],
   cafe: ["拿铁真香!", "拉花好好看", "露天座好舒服", "续杯冰美式", "街角好惬意"],
   bakery: ["牛角包刚出炉!", "麦香飘老远", "外酥里软~", "带根法棍回家", "现烤太香了"],
   ramen: ["豚骨汤好浓!", "加颗溏心蛋", "热呼呼真爽", "再来一碗面", "汤底喝光光"],
@@ -145,9 +154,11 @@ const SHOP_BUBBLES: Record<TileKind, string[]> = {
   park: ["樱花开真美", "喷泉好凉快", "拍张打卡照!", "坐会儿歇歇", "微风太舒服"],
   boutique: ["新款上架啦!", "橱窗好精致", "这件必买!", "逛停不下来", "提袋满满~"],
   cinema: ["大片开场咯!", "买桶爆米花", "音效太震撼", "二刷经典片", "红毯好复古"],
+  onsen: ["泡汤太解乏!", "温泉雾好仙~", "舒舒服服泡澡", "旅馆环境超赞", "再来泡一次!"],
+  ferris: ["摩天轮看海景!", "俯瞰全岛超美", "拍照打卡绝了!", "夕阳太浪漫~", "群岛尽收眼底"],
   monument: ["钟声好好听", "地标打卡✓", "钟楼真气派", "拍照留念!"],
   station: ["刚下巴士!", "今天来逛街", "听说这超火", "出发逛吃~"],
-  road: ["石板路真美", "晴空街好逛", "今天好热闹", "下次带朋友来", "好治愈的小岛", "逛吃逛吃~"],
+  road: ["石板路真美", "晴空岛好逛", "瀑布好漂亮!", "海浪声好治愈", "好治愈的小岛", "逛吃逛吃~"],
 };
 
 const CROWDED_BUBBLES = ["人好多呀", "排会儿队吧", "生意太火了", "稍微等一下"];
@@ -218,6 +229,7 @@ export function SunlitTownCanvas({
   onCancelMove,
   onShopSale,
   onInteractEntity,
+  onSelectNeighborIsland,
   onRequestExpand,
   onZoomChange,
   onMapInteract,
@@ -240,6 +252,7 @@ export function SunlitTownCanvas({
   onCancelMove?: () => void;
   onShopSale?: (cellIndex: number, amount: number) => void;
   onInteractEntity?: (ev: InteractEntityEvent) => void;
+  onSelectNeighborIsland?: (islandId: IslandId, unlocked: boolean) => void;
   onRequestExpand: () => void;
   onZoomChange: (nextZoom: number) => void;
   onMapInteract?: () => void;
@@ -248,6 +261,7 @@ export function SunlitTownCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<Partial<Record<TileKind, HTMLImageElement>>>({});
   const bgImagesRef = useRef<Partial<Record<TownThemeId, HTMLImageElement>>>({});
+  const neighborHitboxesRef = useRef<NeighborIslandHitbox[]>([]);
   const hoveredRef = useRef<number | null>(null);
   const mousePosRef = useRef({ x: -999, y: -999 });
   const panRef = useRef({ x: 0, y: 12 });
@@ -288,6 +302,7 @@ export function SunlitTownCanvas({
     onCancelMove,
     onShopSale,
     onInteractEntity,
+    onSelectNeighborIsland,
     onRequestExpand,
     onZoomChange,
     onMapInteract,
@@ -310,6 +325,7 @@ export function SunlitTownCanvas({
       onCancelMove,
       onShopSale,
       onInteractEntity,
+      onSelectNeighborIsland,
       onRequestExpand,
       onZoomChange,
       onMapInteract,
@@ -573,6 +589,14 @@ export function SunlitTownCanvas({
     const tryInteractAt = (mx: number, my: number): boolean => {
       const { armedKind: armed, movingFromCell: movingFrom, town: curTown } = propsRef.current;
       if (armed || movingFrom !== null) return false;
+
+      // 0. Check Clickable Connected Neighboring Islands across the cross-sea bridges!
+      for (const nb of neighborHitboxesRef.current) {
+        if (Math.hypot(mx - nb.x, my - nb.y) <= nb.radius) {
+          propsRef.current.onSelectNeighborIsland?.(nb.islandId, nb.unlocked);
+          return true;
+        }
+      }
 
       // 1. Check Sky Hot-Air Balloons & Sea Drift Bottles first!
       for (let i = collectiblesRef.current.length - 1; i >= 0; i--) {
@@ -1022,7 +1046,36 @@ export function SunlitTownCanvas({
         ctx.stroke();
       }
 
-      if (sprite && sprite.complete && sprite.naturalWidth > 0) {
+      if (kind === "villa" || kind === "onsen") {
+        drawProcedural3DBuilding(
+          ctx,
+          kind,
+          px,
+          py - terraceLift - popLift,
+          tileW * tierScale * popScale,
+          tileH * tierScale * popScale,
+          z * tierScale * popScale,
+          level,
+          t
+        );
+        if (alpha === 1 && level >= 2) {
+          const stars = isUpgraded3 ? "★★★" : "★★";
+          const badgeY = py - 24 * z - terraceLift - popLift;
+          ctx.font = `800 ${Math.round(9.5 * z)}px ui-sans-serif, system-ui, sans-serif`;
+          const bw = ctx.measureText(stars).width + 12 * z;
+          const bh = 15 * z;
+          ctx.fillStyle = isUpgraded3
+            ? "rgba(120, 53, 15, 0.92)"
+            : "rgba(58, 45, 34, 0.84)";
+          ctx.beginPath();
+          ctx.roundRect(px - bw / 2, badgeY - bh / 2, bw, bh, 7.5 * z);
+          ctx.fill();
+          ctx.fillStyle = "#FDE047";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText(stars, px, badgeY + 0.5);
+        }
+      } else if (sprite && sprite.complete && sprite.naturalWidth > 0) {
         const size = tileW * (SPRITE_SCALE[kind] ?? 1.07) * tierScale * popScale;
         const drawX = px - size / 2;
         const drawY =
@@ -1392,8 +1445,33 @@ export function SunlitTownCanvas({
       );
       ctx.fill();
 
-      // Sculpted 3D Diorama Island Foundation (bespoke cliffs, arches, railings, onsen pools & harbor lights!)
+      // Sculpted Organic 3D Island Landscape (curved sandy beaches, reef, surf foam, mountains, animated waterfall & flowing streams!)
       const activeIsland: IslandId = curTown.activeIsland || "sunlit_main";
+      const unlockedSet = new Set<IslandId>(
+        curTown.islands.filter((i) => i.unlocked).map((i) => i.id)
+      );
+      neighborHitboxesRef.current = drawConnectedNeighborIslands(
+        ctx,
+        ox,
+        islandTopY,
+        islandW,
+        islandH,
+        z,
+        activeIsland,
+        unlockedSet,
+        t
+      );
+      drawOrganicIslandLandscape(
+        ctx,
+        ox,
+        islandTopY,
+        islandW,
+        islandH,
+        earthDepth,
+        z,
+        activeIsland,
+        t
+      );
       drawIslandFoundation(
         ctx,
         ox,

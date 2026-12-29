@@ -1,6 +1,7 @@
 export type TileKind =
   | "road"
   | "station"
+  | "villa"
   | "cafe"
   | "bakery"
   | "ramen"
@@ -8,7 +9,20 @@ export type TileKind =
   | "park"
   | "boutique"
   | "cinema"
+  | "onsen"
+  | "ferris"
   | "monument";
+
+export type ZoneCategory = "道路" | "居民区" | "商业区" | "景点区" | "公园";
+
+export const ZONE_TABS: ("全部" | ZoneCategory)[] = [
+  "全部",
+  "道路",
+  "居民区",
+  "商业区",
+  "景点区",
+  "公园",
+];
 
 export type PricingTier = "budget" | "standard" | "premium";
 
@@ -161,7 +175,7 @@ export interface TileDef {
   kind: TileKind;
   name: string;
   shortName: string;
-  category: "道路" | "餐饮" | "零售" | "休闲" | "景观";
+  category: ZoneCategory;
   buildCost: number;
   dailyRent: number;
   maxLevel: number;
@@ -175,12 +189,15 @@ export interface TileDef {
 }
 
 export const BUILDING_LEVEL_NAMES: Partial<Record<TileKind, [string, string, string]>> = {
+  villa: ["海景居民小屋", "双拼花园洋房", "碧海观景豪宅区"],
   cafe: ["街角咖啡馆", "双层露台咖啡洋馆", "皇家臻选咖啡殿堂"],
   bakery: ["手作面包房", "暖窑烘焙工坊", "金牌欧风烘焙总店"],
   ramen: ["和风拉面屋", "灯笼和风拉面馆", "名门豚骨拉面总本店"],
   bookstore: ["独立书店", "藤蔓花园书社", "晴空穹顶藏书阁"],
   boutique: ["潮流百货", "霓虹橱窗精品馆", "晴空皇冠旗舰百货"],
   cinema: ["复古电影院", "红毯星光影城", "黄金大剧院"],
+  onsen: ["山泉汤屋", "樱庭温泉馆", "皇家秘境汤殿"],
+  ferris: ["观海摩天轮", "星光摩天轮", "晴空天际摩天轮"],
 };
 
 export function getBuildingStageName(kind: TileKind, level: number): string {
@@ -239,11 +256,27 @@ export const TILES: Record<TileKind, TileDef> = {
     comboHint: "商店街入口，定期有巴士送来大批新游客",
     description: "连接城区与商店街的复古巴士站，不可拆除。",
   },
+  villa: {
+    kind: "villa",
+    name: "海景居民洋房",
+    shortName: "居民洋房",
+    category: "居民区",
+    buildCost: 900,
+    dailyRent: 25,
+    maxLevel: 3,
+    isShop: false,
+    needsRoad: true,
+    baseTicket: 0,
+    baseCapacityPerStaff: 0,
+    visitorAttraction: 18,
+    comboHint: "为岛屿带来稳定常住客流，紧邻【公园】额外引流，给周边商铺 +20% 社区常客营收",
+    description: "红瓦白墙的海景花园洋房，打造温馨宜居的海岛居民区。",
+  },
   cafe: {
     kind: "cafe",
     name: "街角咖啡馆",
     shortName: "咖啡馆",
-    category: "餐饮",
+    category: "商业区",
     buildCost: 650,
     dailyRent: 55,
     maxLevel: 3,
@@ -252,14 +285,14 @@ export const TILES: Record<TileKind, TileDef> = {
     baseTicket: 38,
     baseCapacityPerStaff: 26,
     visitorAttraction: 5,
-    comboHint: "紧邻【独立书店】组成文艺街区 +25%，紧邻【公园】+20%",
+    comboHint: "紧邻【独立书店】组成文艺街区 +25%，紧邻【公园/居民区】再 +20%",
     description: "条纹遮阳棚与露天咖啡座，街区人气常青树。",
   },
   bakery: {
     kind: "bakery",
     name: "手作面包房",
     shortName: "面包房",
-    category: "餐饮",
+    category: "商业区",
     buildCost: 750,
     dailyRent: 65,
     maxLevel: 3,
@@ -268,14 +301,14 @@ export const TILES: Record<TileKind, TileDef> = {
     baseTicket: 46,
     baseCapacityPerStaff: 26,
     visitorAttraction: 5,
-    comboHint: "紧邻【和风拉面屋】组成美食街 +25%，香气吸引过路行人",
+    comboHint: "紧邻【和风拉面屋】组成美食街 +25%，紧邻【居民洋房】社区常客 +20%",
     description: "烟囱飘着麦香的暖黄窑烤面包屋，回头客极多。",
   },
   ramen: {
     kind: "ramen",
     name: "和风拉面屋",
     shortName: "拉面屋",
-    category: "餐饮",
+    category: "商业区",
     buildCost: 980,
     dailyRent: 85,
     maxLevel: 3,
@@ -284,14 +317,14 @@ export const TILES: Record<TileKind, TileDef> = {
     baseTicket: 60,
     baseCapacityPerStaff: 28,
     visitorAttraction: 7,
-    comboHint: "紧邻【面包房】或【咖啡馆】美食联动 +25%，美食节大爆发",
+    comboHint: "紧邻【面包房】或【咖啡馆】美食联动 +25%，紧邻【温泉馆】更火爆",
     description: "红灯笼暖帘的深夜豚骨拉面馆，客单与翻台率俱佳。",
   },
   bookstore: {
     kind: "bookstore",
     name: "独立书店",
     shortName: "独立书店",
-    category: "零售",
+    category: "商业区",
     buildCost: 1200,
     dailyRent: 95,
     maxLevel: 3,
@@ -307,7 +340,7 @@ export const TILES: Record<TileKind, TileDef> = {
     kind: "park",
     name: "樱花喷泉公园",
     shortName: "樱花公园",
-    category: "景观",
+    category: "公园",
     buildCost: 600,
     dailyRent: 35,
     maxLevel: 1,
@@ -315,15 +348,15 @@ export const TILES: Record<TileKind, TileDef> = {
     needsRoad: false,
     baseTicket: 0,
     baseCapacityPerStaff: 0,
-    visitorAttraction: 6,
-    comboHint: "给上下左右 4 格所有店铺 +20% 营业额，并持续提升好评",
+    visitorAttraction: 8,
+    comboHint: "给上下左右 4 格商铺 +20% 营业额，毗邻【居民洋房】打造宜居花苑",
     description: "摇曳樱树与清凉喷泉，逛累的行人最爱在这里打卡歇脚。",
   },
   boutique: {
     kind: "boutique",
     name: "潮流百货",
     shortName: "潮流百货",
-    category: "零售",
+    category: "商业区",
     buildCost: 2200,
     dailyRent: 175,
     maxLevel: 3,
@@ -332,14 +365,14 @@ export const TILES: Record<TileKind, TileDef> = {
     baseTicket: 132,
     baseCapacityPerStaff: 30,
     visitorAttraction: 10,
-    comboHint: "紧邻【复古影院】或【咖啡馆】形成繁华商圈 +25%",
+    comboHint: "紧邻【复古影院】或【摩天轮】形成繁华商圈 +25%~30%",
     description: "两层玻璃橱窗与彩旗楼顶，商店街的营收支柱。",
   },
   cinema: {
     kind: "cinema",
     name: "复古电影院",
     shortName: "电影院",
-    category: "休闲",
+    category: "商业区",
     buildCost: 3200,
     dailyRent: 235,
     maxLevel: 3,
@@ -348,14 +381,46 @@ export const TILES: Record<TileKind, TileDef> = {
     baseTicket: 188,
     baseCapacityPerStaff: 34,
     visitorAttraction: 14,
-    comboHint: "紧邻【潮流百货】或【公园】+25%，雨天/周末场场爆满",
+    comboHint: "紧邻【潮流百货】或【摩天轮】+25%~30%，雨天/周末场场爆满",
     description: "霓虹跑马灯招牌与红毯门廊，带来全街最高客单与巨量人流。",
+  },
+  onsen: {
+    kind: "onsen",
+    name: "秘境温泉馆",
+    shortName: "温泉馆",
+    category: "景点区",
+    buildCost: 1800,
+    dailyRent: 95,
+    maxLevel: 3,
+    isShop: true,
+    needsRoad: true,
+    baseTicket: 118,
+    baseCapacityPerStaff: 30,
+    visitorAttraction: 18,
+    comboHint: "人气度假景点！给周围商铺 +25% 景点联动，在樱花温泉岛额外 +25%",
+    description: "雾气氤氲的露天岩石汤池与和风木构汤屋，吸引全岛游客慕名打卡。",
+  },
+  ferris: {
+    kind: "ferris",
+    name: "海滨摩天轮",
+    shortName: "摩天轮",
+    category: "景点区",
+    buildCost: 2600,
+    dailyRent: 120,
+    maxLevel: 3,
+    isShop: true,
+    needsRoad: true,
+    baseTicket: 152,
+    baseCapacityPerStaff: 36,
+    visitorAttraction: 24,
+    comboHint: "核心观光景点！大幅引流 +24 游客，给周边商铺 +30% 黄金景点联动",
+    description: "缓缓旋转的海滨观景摩天轮，俯瞰整座晴空群岛的必打卡地标。",
   },
   monument: {
     kind: "monument",
     name: "晴空钟楼地标",
     shortName: "晴空钟楼",
-    category: "景观",
+    category: "景点区",
     buildCost: 0, // unlocked & placed via Credits or once unlocked buildable
     dailyRent: 0,
     maxLevel: 1,
@@ -371,6 +436,7 @@ export const TILES: Record<TileKind, TileDef> = {
 
 export const BUILDABLE_KINDS: TileKind[] = [
   "road",
+  "villa",
   "cafe",
   "bakery",
   "ramen",
@@ -378,6 +444,8 @@ export const BUILDABLE_KINDS: TileKind[] = [
   "park",
   "boutique",
   "cinema",
+  "onsen",
+  "ferris",
 ];
 
 export const LAND_TIERS = [

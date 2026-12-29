@@ -44,9 +44,11 @@ import {
   PRICING_TIERS,
   TILES,
   WEATHERS,
+  ZONE_TABS,
   type IslandId,
   type PricingTier,
   type TileKind,
+  type ZoneCategory,
 } from "@/lib/game-config";
 import type { DayReportDTO, GameSnapshot } from "./types";
 import {
@@ -108,6 +110,7 @@ export function GameWorkspace({
   const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
   const [topCollapsed, setTopCollapsed] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [dockZone, setDockZone] = useState<"全部" | ZoneCategory>("全部");
   const [showShopHud, setShowShopHud] = useState<boolean>(true);
   const [rushWaveTick, setRushWaveTick] = useState<number>(0);
   const [bellCooldown, setBellCooldown] = useState<number>(0);
@@ -433,9 +436,13 @@ export function GameWorkspace({
       ? LAND_TIERS[town.landTier + 1]
       : null;
 
-  const dockKinds: TileKind[] = town.monumentUnlocked
+  const allDockKinds: TileKind[] = town.monumentUnlocked
     ? [...BUILDABLE_KINDS, "monument"]
     : BUILDABLE_KINDS;
+  const dockKinds: TileKind[] =
+    dockZone === "全部"
+      ? allDockKinds
+      : allDockKinds.filter((k) => TILES[k].category === dockZone);
 
   const inspectedCell =
     selectedCell !== null ? town.analysis.cells[selectedCell] : null;
@@ -494,6 +501,14 @@ export function GameWorkspace({
         }}
         onShopSale={handleShopSale}
         onInteractEntity={handleInteractEntity}
+        onSelectNeighborIsland={(islandId, unlocked) => {
+          sfx.cycle();
+          if (unlocked) {
+            dispatchAction({ action: "switch_island", islandId });
+          } else {
+            setDrawer("islands");
+          }
+        }}
         onRequestExpand={() => {
           sfx.click();
           if (nextLandTier) setDrawer("expand");
@@ -1313,18 +1328,37 @@ export function GameWorkspace({
 
         {!dockCollapsed ? (
           <div className="flex max-w-full flex-col items-center">
-            <button
-              type="button"
-              onClick={() => {
-                sfx.click();
-                setDockCollapsed(true);
-              }}
-              title="收起建筑栏"
-              className="pointer-events-auto mb-1 flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-black text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.95)] transition hover:scale-105"
-            >
-              <ChevronDown className="h-3.5 w-3.5" />
-              收起建筑栏
-            </button>
+            <div className="pointer-events-auto mb-1 flex flex-wrap items-center justify-center gap-3">
+              {ZONE_TABS.map((tab) => (
+                <button
+                  key={tab}
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setDockZone(tab);
+                  }}
+                  className={`px-1 py-0.5 text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98)] transition hover:scale-105 ${
+                    dockZone === tab
+                      ? "text-[#C44528] underline underline-offset-4"
+                      : "text-[#3A2D22]"
+                  }`}
+                >
+                  {tab}
+                </button>
+              ))}
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setDockCollapsed(true);
+                }}
+                title="收起建筑栏"
+                className="flex items-center gap-0.5 px-1.5 py-0.5 text-[11px] font-black text-[#5B4D40] [text-shadow:0_1px_4px_rgba(255,255,255,0.95)] transition hover:scale-105"
+              >
+                <ChevronDown className="h-3.5 w-3.5" />
+                收起
+              </button>
+            </div>
             <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-2xl bg-[#FFFBF2]/68 px-3 py-1.5 shadow-[0_10px_28px_rgba(24,20,16,0.14)] backdrop-blur-md">
               {dockKinds.map((kind) => {
                 const def = TILES[kind];

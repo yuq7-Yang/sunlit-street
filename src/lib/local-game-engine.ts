@@ -319,6 +319,18 @@ export function analyzeLocalTown(
         comboBonus += 0.2;
         comboTags.push("花园旺铺 +20%");
       }
+      if (nbKinds.includes("villa")) {
+        comboBonus += 0.2;
+        comboTags.push("社区常客 +20%");
+      }
+      if (nbKinds.includes("ferris")) {
+        comboBonus += 0.3;
+        comboTags.push("景点联动 +30%");
+      }
+      if (nbKinds.includes("onsen") && cell.kind !== "onsen") {
+        comboBonus += 0.25;
+        comboTags.push("温泉度假区 +25%");
+      }
       if (nbKinds.includes("monument")) {
         comboBonus += 0.35;
         comboTags.push("钟楼地标 +35%");

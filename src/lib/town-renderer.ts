@@ -1,6 +1,640 @@
-import type { IslandId, TileKind } from "./game-config";
+import { ISLAND_ORDER, ISLANDS, type IslandId, type TileKind } from "./game-config";
 
 const INK = "#3A2D22";
+
+export interface NeighborIslandHitbox {
+  islandId: IslandId;
+  x: number;
+  y: number;
+  radius: number;
+  unlocked: boolean;
+}
+
+/**
+ * Draws an organic curved island coastline (shallow turquoise reef, animated white surf foam,
+ * golden/coral sandy beaches & rocky headlands) beneath the sculpted town plateau,
+ * PLUS majestic layered mountains, cascading animated waterfall & flowing mountain stream behind the north ridge!
+ */
+export function drawOrganicIslandLandscape(
+  ctx: CanvasRenderingContext2D,
+  ox: number,
+  islandTopY: number,
+  islandW: number,
+  islandH: number,
+  earthDepth: number,
+  z: number,
+  islandId: IslandId,
+  t: number
+) {
+  const hw = islandW / 2;
+  const hh = islandH / 2;
+  const cy = islandTopY + hh + earthDepth * 0.35;
+
+  const pal =
+    islandId === "sakura_onsen"
+      ? {
+          reef: "rgba(125, 211, 252, 0.32)",
+          sand: "#F3DCD8",
+          sandShadow: "#D4B1B5",
+          mtnLight: "#8B7D9E",
+          mtnDark: "#635578",
+          mtnCap: "#FBCFE8",
+          foliageA: "#F472B6",
+          foliageB: "#F9A8D4",
+          water: "#7DD3FC",
+        }
+      : islandId === "golden_harbor"
+      ? {
+          reef: "rgba(253, 224, 71, 0.24)",
+          sand: "#F3D396",
+          sandShadow: "#C99A58",
+          mtnLight: "#C88C55",
+          mtnDark: "#8F5A32",
+          mtnCap: "#FDE68A",
+          foliageA: "#5F8D4E",
+          foliageB: "#89AD5E",
+          water: "#93C5FD",
+        }
+      : {
+          reef: "rgba(56, 189, 248, 0.32)",
+          sand: "#F5E2B8",
+          sandShadow: "#D1B684",
+          mtnLight: "#5FA167",
+          mtnDark: "#3B704A",
+          mtnCap: "#A7D99A",
+          foliageA: "#4E9456",
+          foliageB: "#76BA6E",
+          water: "#38BDF8",
+        };
+
+  // Helper to trace an organic, undulating natural island perimeter around the plateau
+  const traceOrganicBlob = (scaleX: number, scaleY: number, yShift: number) => {
+    const pts = 24;
+    ctx.beginPath();
+    for (let i = 0; i <= pts; i++) {
+      const ang = (i / pts) * Math.PI * 2;
+      // Subtle organic bays & coastal coves (deterministic per angle)
+      const cove =
+        1 +
+        0.075 * Math.sin(ang * 3 + 0.5) +
+        0.045 * Math.cos(ang * 5 - 0.7) +
+        0.025 * Math.sin(ang * 7 + 1.2);
+      const rx = hw * scaleX * cove;
+      const ry = hh * scaleY * cove;
+      const px = ox + Math.cos(ang) * rx;
+      const py = cy + yShift + Math.sin(ang) * ry;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+  };
+
+  ctx.save();
+  // 1. Shallow glowing reef shelf halo
+  traceOrganicBlob(1.34, 1.32, 16 * z);
+  ctx.fillStyle = pal.reef;
+  ctx.fill();
+
+  // 2. Animated rolling white ocean surf foam lapping against the beaches!
+  const foamPulse = Math.sin(t * 2.1) * 0.025;
+  traceOrganicBlob(1.24 + foamPulse, 1.22 + foamPulse, 14 * z);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.62)";
+  ctx.lineWidth = 3.2 * z;
+  ctx.stroke();
+
+  traceOrganicBlob(1.29 - foamPulse * 0.7, 1.27 - foamPulse * 0.7, 15 * z);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.34)";
+  ctx.lineWidth = 1.6 * z;
+  ctx.stroke();
+
+  // 3. Organic coastal sandy beach shelf & rocky shoreline rim
+  traceOrganicBlob(1.19, 1.17, 13 * z);
+  ctx.fillStyle = pal.sandShadow;
+  ctx.fill();
+
+  traceOrganicBlob(1.16, 1.14, 9 * z);
+  ctx.fillStyle = pal.sand;
+  ctx.fill();
+
+  // 4. Majestic Layered 3D Scenic Mountains rising behind the North ridge!
+  const drawMountainPeak = (
+    px: number,
+    baseY: number,
+    mw: number,
+    mh: number,
+    hasCap: boolean
+  ) => {
+    // Sunlit left slope
+    ctx.beginPath();
+    ctx.moveTo(px - mw * 0.55, baseY);
+    ctx.quadraticCurveTo(px - mw * 0.22, baseY - mh * 0.68, px, baseY - mh);
+    ctx.lineTo(px + mw * 0.08, baseY);
+    ctx.closePath();
+    ctx.fillStyle = pal.mtnLight;
+    ctx.fill();
+
+    // Shaded right slope
+    ctx.beginPath();
+    ctx.moveTo(px, baseY - mh);
+    ctx.quadraticCurveTo(px + mw * 0.26, baseY - mh * 0.62, px + mw * 0.56, baseY);
+    ctx.lineTo(px + mw * 0.05, baseY);
+    ctx.closePath();
+    ctx.fillStyle = pal.mtnDark;
+    ctx.fill();
+
+    // Soft blossom / snow / sunlit peak crown
+    if (hasCap) {
+      ctx.beginPath();
+      ctx.moveTo(px - mw * 0.16, baseY - mh * 0.68);
+      ctx.quadraticCurveTo(px - mw * 0.05, baseY - mh * 0.88, px, baseY - mh);
+      ctx.quadraticCurveTo(px + mw * 0.08, baseY - mh * 0.85, px + mw * 0.18, baseY - mh * 0.66);
+      ctx.quadraticCurveTo(px, baseY - mh * 0.6, px - mw * 0.16, baseY - mh * 0.68);
+      ctx.closePath();
+      ctx.fillStyle = pal.mtnCap;
+      ctx.fill();
+    }
+  };
+
+  const northBaseY = islandTopY + hh * 0.32;
+  drawMountainPeak(ox - hw * 0.36, northBaseY + 18 * z, hw * 0.56, 78 * z, true);
+  drawMountainPeak(ox + hw * 0.34, northBaseY + 20 * z, hw * 0.58, 86 * z, true);
+  drawMountainPeak(ox - hw * 0.02, northBaseY + 6 * z, hw * 0.62, 102 * z, true);
+
+  // Golden Harbor iconic rotating coastal lighthouse atop the east cliff peak!
+  if (islandId === "golden_harbor") {
+    const lx = ox + hw * 0.34;
+    const ly = northBaseY + 20 * z - 84 * z;
+    // Rotating golden lighthouse sweep beam
+    const sweepAng = Math.sin(t * 1.1) * 0.55;
+    const beamLen = 115 * z;
+    const bx = lx + Math.cos(sweepAng - 0.5) * beamLen;
+    const by = ly - 18 * z + Math.sin(sweepAng - 0.5) * beamLen * 0.4;
+    const bGrad = ctx.createLinearGradient(lx, ly - 18 * z, bx, by);
+    bGrad.addColorStop(0, "rgba(254, 240, 138, 0.55)");
+    bGrad.addColorStop(1, "rgba(254, 240, 138, 0)");
+    ctx.fillStyle = bGrad;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly - 20 * z);
+    ctx.lineTo(bx, by - 14 * z);
+    ctx.lineTo(bx, by + 14 * z);
+    ctx.closePath();
+    ctx.fill();
+
+    // Red-and-white striped miniature lighthouse tower
+    ctx.fillStyle = "#FFFBEB";
+    ctx.beginPath();
+    ctx.moveTo(lx - 5 * z, ly + 4 * z);
+    ctx.lineTo(lx - 3.2 * z, ly - 18 * z);
+    ctx.lineTo(lx + 3.2 * z, ly - 18 * z);
+    ctx.lineTo(lx + 5 * z, ly + 4 * z);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillStyle = "#DC2626";
+    ctx.fillRect(lx - 4.2 * z, ly - 8 * z, 8.4 * z, 4.5 * z);
+    ctx.fillStyle = "#FEF08A";
+    ctx.beginPath();
+    ctx.arc(lx, ly - 20 * z, 3.8 * z, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#B91C1C";
+    ctx.beginPath();
+    ctx.moveTo(lx - 4.5 * z, ly - 22 * z);
+    ctx.lineTo(lx, ly - 27 * z);
+    ctx.lineTo(lx + 4.5 * z, ly - 22 * z);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // 5. Animated Flowing Mountain Waterfall & Winding Stream flowing into the ocean!
+  const wfX = ox - hw * 0.04;
+  const wfTopY = northBaseY - 46 * z;
+  const wfBotY = islandTopY + 5 * z;
+  const wfGrad = ctx.createLinearGradient(wfX, wfTopY, wfX, wfBotY);
+  wfGrad.addColorStop(0, "#E0F2FE");
+  wfGrad.addColorStop(0.5, pal.water);
+  wfGrad.addColorStop(1, "#BAE6FD");
+  ctx.fillStyle = wfGrad;
+  ctx.beginPath();
+  ctx.moveTo(wfX - 4.5 * z, wfTopY);
+  ctx.lineTo(wfX + 4.5 * z, wfTopY);
+  ctx.lineTo(wfX + 9 * z, wfBotY);
+  ctx.lineTo(wfX - 9 * z, wfBotY);
+  ctx.closePath();
+  ctx.fill();
+
+  // Animated falling white water streaks inside the waterfall
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.82)";
+  ctx.lineWidth = 1.6 * z;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 4; i++) {
+    const phase = (t * 1.45 + i * 0.25) % 1;
+    const sy = wfTopY + phase * (wfBotY - wfTopY - 8 * z);
+    const sx = wfX + (i - 1.5) * 3.1 * z;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx, sy + 9 * z);
+    ctx.stroke();
+  }
+
+  // Winding sparkling coastal streams flowing left & right off the sandy headland into the sea!
+  ctx.strokeStyle = pal.water;
+  ctx.lineWidth = 7.5 * z;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(wfX - 6 * z, wfBotY);
+  ctx.quadraticCurveTo(ox - hw * 0.62, islandTopY + hh * 0.38, ox - hw * 1.15, islandTopY + hh * 0.85);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(wfX + 6 * z, wfBotY);
+  ctx.quadraticCurveTo(ox + hw * 0.62, islandTopY + hh * 0.38, ox + hw * 1.14, islandTopY + hh * 0.84);
+  ctx.stroke();
+
+  // Animated flowing water current dashes along both island streams
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.78)";
+  ctx.lineWidth = 2.0 * z;
+  ctx.setLineDash([7 * z, 11 * z]);
+  ctx.lineDashOffset = -t * 32 * z;
+  ctx.beginPath();
+  ctx.moveTo(wfX - 6 * z, wfBotY);
+  ctx.quadraticCurveTo(ox - hw * 0.62, islandTopY + hh * 0.38, ox - hw * 1.15, islandTopY + hh * 0.85);
+  ctx.moveTo(wfX + 6 * z, wfBotY);
+  ctx.quadraticCurveTo(ox + hw * 0.62, islandTopY + hh * 0.38, ox + hw * 1.14, islandTopY + hh * 0.84);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Waterfall plunge pool mist puffs
+  for (let mi = 0; mi < 3; mi++) {
+    const mp = (t * 0.8 + mi * 0.33) % 1;
+    ctx.fillStyle = `rgba(255, 255, 255, ${(1 - mp) * 0.55})`;
+    ctx.beginPath();
+    ctx.arc(
+      wfX + (mi - 1) * 7 * z,
+      wfBotY - mp * 8 * z,
+      (4.5 + mp * 4.5) * z,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  // 6. Lush Mountain Foothill Forest Clusters hugging the north slopes
+  const grovePts = [
+    [-0.48, 0.24],
+    [-0.36, 0.16],
+    [-0.22, 0.1],
+    [0.2, 0.1],
+    [0.35, 0.16],
+    [0.49, 0.24],
+    [-0.64, 0.36],
+    [0.64, 0.36],
+  ];
+  for (let i = 0; i < grovePts.length; i++) {
+    const [fx, fy] = grovePts[i];
+    const gx = ox + hw * fx;
+    const gy = islandTopY + hh * fy;
+    ctx.fillStyle = i % 2 === 0 ? pal.foliageA : pal.foliageB;
+    ctx.beginPath();
+    ctx.arc(gx - 6 * z, gy, 8 * z, 0, Math.PI * 2);
+    ctx.arc(gx + 6 * z, gy + 1 * z, 7.5 * z, 0, Math.PI * 2);
+    ctx.arc(gx, gy - 5 * z, 9 * z, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws the 2 visually connected neighboring islands across the turquoise/sunset strait
+ * with arched cross-sea bridges & clickable travel/unlock signposts!
+ */
+export function drawConnectedNeighborIslands(
+  ctx: CanvasRenderingContext2D,
+  ox: number,
+  islandTopY: number,
+  islandW: number,
+  islandH: number,
+  z: number,
+  activeIsland: IslandId,
+  unlockedIds: Set<IslandId>,
+  t: number
+): NeighborIslandHitbox[] {
+  const others = ISLAND_ORDER.filter((id) => id !== activeIsland);
+  const hw = islandW / 2;
+  const hh = islandH / 2;
+  const hitboxes: NeighborIslandHitbox[] = [];
+
+  others.forEach((otherId, idx) => {
+    const isLeft = idx === 0;
+    const dir = isLeft ? -1 : 1;
+    const spec = ISLANDS[otherId];
+    const isUnlocked = unlockedIds.has(otherId);
+
+    // Bridge starts at our island's west/east sandy headland & arches to the neighboring island
+    const startX = ox + dir * hw * 1.1;
+    const startY = islandTopY + hh * 1.02;
+    const destX = ox + dir * (hw * 1.46 + 44 * z);
+    const destY = islandTopY + hh * 0.72;
+
+    ctx.save();
+    // 1. Arched Cross-Sea Bridge / Timber Causeway
+    const midX = (startX + destX) / 2;
+    const midY = (startY + destY) / 2 - 14 * z;
+    // Bridge shadow on water
+    ctx.strokeStyle = "rgba(18, 42, 68, 0.24)";
+    ctx.lineWidth = 7 * z;
+    ctx.beginPath();
+    ctx.moveTo(startX, startY + 5 * z);
+    ctx.quadraticCurveTo(midX, midY + 12 * z, destX, destY + 5 * z);
+    ctx.stroke();
+
+    // Bridge deck (warm timber/stone if unlocked, dotted survey route if locked!)
+    ctx.strokeStyle = isUnlocked ? "#E7D3B1" : "rgba(255, 251, 242, 0.62)";
+    ctx.lineWidth = isUnlocked ? 6.5 * z : 3 * z;
+    if (!isUnlocked) ctx.setLineDash([6 * z, 5 * z]);
+    ctx.beginPath();
+    ctx.moveTo(startX, startY);
+    ctx.quadraticCurveTo(midX, midY, destX, destY);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    if (isUnlocked) {
+      ctx.strokeStyle = "#8C6239";
+      ctx.lineWidth = 1.4 * z;
+      ctx.beginPath();
+      ctx.moveTo(startX, startY - 3 * z);
+      ctx.quadraticCurveTo(midX, midY - 3 * z, destX, destY - 3 * z);
+      ctx.stroke();
+    }
+
+    // 2. Charming Miniature 3D Neighboring Island across the channel!
+    const bob = Math.sin(t * 1.3 + idx * 2) * 1.5 * z;
+    const nx = destX;
+    const ny = destY + bob;
+    const rx = 44 * z;
+    const ry = 22 * z;
+
+    // Ocean ripple ring around mini-island
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+    ctx.lineWidth = 1.8 * z;
+    ctx.beginPath();
+    ctx.ellipse(nx, ny + 6 * z, rx * 1.18, ry * 1.18, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Sandy beach & cliff base
+    ctx.fillStyle = otherId === "sakura_onsen" ? "#F3DCD8" : "#F4D9A2";
+    ctx.beginPath();
+    ctx.ellipse(nx, ny + 4 * z, rx * 1.04, ry * 1.04, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle =
+      otherId === "sakura_onsen"
+        ? "#E4C5D3"
+        : otherId === "golden_harbor"
+        ? "#E5C68E"
+        : "#7AC26E";
+    ctx.beginPath();
+    ctx.ellipse(nx, ny, rx * 0.9, ry * 0.85, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mini mountain peak + trees on the neighboring island
+    ctx.fillStyle =
+      otherId === "sakura_onsen"
+        ? "#8B7D9E"
+        : otherId === "golden_harbor"
+        ? "#C88C55"
+        : "#4E8D57";
+    ctx.beginPath();
+    ctx.moveTo(nx - 22 * z, ny);
+    ctx.lineTo(nx - 4 * z, ny - 26 * z);
+    ctx.lineTo(nx + 16 * z, ny);
+    ctx.closePath();
+    ctx.fill();
+
+    // Signature mini-foliage
+    ctx.fillStyle =
+      otherId === "sakura_onsen"
+        ? "#F472B6"
+        : otherId === "golden_harbor"
+        ? "#F59E0B"
+        : "#5DA65E";
+    ctx.beginPath();
+    ctx.arc(nx + 12 * z, ny - 5 * z, 7 * z, 0, Math.PI * 2);
+    ctx.arc(nx - 14 * z, ny - 3 * z, 6.5 * z, 0, Math.PI * 2);
+    ctx.arc(nx + 3 * z, ny - 9 * z, 6 * z, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Floating crisp borderless island signpost (clickable!)
+    const tag = isUnlocked ? `${spec.name} · 登岛` : `🔒 开拓${spec.name}`;
+    ctx.font = `900 ${Math.max(10, Math.round(11 * z))}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = "rgba(255, 251, 242, 0.94)";
+    ctx.strokeText(tag, nx, ny - 34 * z);
+    ctx.fillStyle = isUnlocked ? "#0369A1" : "#7C2D12";
+    ctx.fillText(tag, nx, ny - 34 * z);
+
+    ctx.restore();
+
+    hitboxes.push({
+      islandId: otherId,
+      x: nx,
+      y: ny - 8 * z,
+      radius: Math.max(38, 48 * z),
+      unlocked: isUnlocked,
+    });
+  });
+
+  return hitboxes;
+}
+
+/**
+ * Richly shaded 3D isometric procedural miniature buildings for Residential Villas (`villa`)
+ * and Scenic Onsen Bathhouse (`onsen`), seamlessly matching our PBR sprites!
+ */
+export function drawProcedural3DBuilding(
+  ctx: CanvasRenderingContext2D,
+  kind: "villa" | "onsen",
+  px: number,
+  py: number,
+  tileW: number,
+  tileH: number,
+  z: number,
+  level: number,
+  t: number
+) {
+  const hw = tileW * 0.44;
+  const hh = tileH * 0.44;
+  const midY = py + tileH * 0.5;
+  ctx.save();
+
+  // Garden cobblestone plinth base
+  drawIsoDiamond(ctx, px, midY - hh, hw * 2, hh * 2);
+  ctx.fillStyle = kind === "onsen" ? "#C5D4B8" : "#D6E3B8";
+  ctx.fill();
+  ctx.strokeStyle = "#8C7D6B";
+  ctx.lineWidth = 1.1 * z;
+  ctx.stroke();
+
+  if (kind === "villa") {
+    // Cozy Two-Story Sunlit Coastal Villa Cluster (居民区)
+    const hStory = (17 + (level - 1) * 4.5) * z;
+    const vx = px - 2 * z;
+    const vy = midY + 4 * z;
+    const vw = tileW * 0.28;
+    const vh = tileH * 0.28;
+
+    // Left sunlit cream wall
+    ctx.fillStyle = "#FFF5E1";
+    ctx.beginPath();
+    ctx.moveTo(vx - vw, vy);
+    ctx.lineTo(vx, vy + vh);
+    ctx.lineTo(vx, vy + vh - hStory);
+    ctx.lineTo(vx - vw, vy - hStory);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#8A6D53";
+    ctx.lineWidth = 1 * z;
+    ctx.stroke();
+
+    // Right warm shaded cream wall
+    ctx.fillStyle = "#EAD8BA";
+    ctx.beginPath();
+    ctx.moveTo(vx + vw, vy);
+    ctx.lineTo(vx, vy + vh);
+    ctx.lineTo(vx, vy + vh - hStory);
+    ctx.lineTo(vx + vw, vy - hStory);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing cozy residential windows & balcony flower boxes
+    ctx.fillStyle = "#FDE68A";
+    ctx.fillRect(vx - vw * 0.65, vy - hStory * 0.62, 5.5 * z, 6.2 * z);
+    ctx.fillRect(vx + vw * 0.28, vy - hStory * 0.62, 5.5 * z, 6.2 * z);
+    ctx.fillStyle = "#E11D48";
+    ctx.fillRect(vx - vw * 0.68, vy - hStory * 0.62 + 6 * z, 6.2 * z, 2.2 * z);
+    ctx.fillRect(vx + vw * 0.25, vy - hStory * 0.62 + 6 * z, 6.2 * z, 2.2 * z);
+
+    // Warm terracotta pitched roof
+    ctx.fillStyle = "#D96548";
+    ctx.beginPath();
+    ctx.moveTo(vx - vw * 1.15, vy - hStory + 1 * z);
+    ctx.lineTo(vx, vy + vh - hStory + 2 * z);
+    ctx.lineTo(vx + vw * 1.15, vy - hStory + 1 * z);
+    ctx.lineTo(vx, vy - vh * 0.6 - hStory - 11 * z);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#8F3824";
+    ctx.stroke();
+
+    // Sunlit roof highlight slope
+    ctx.fillStyle = "#EA7B5E";
+    ctx.beginPath();
+    ctx.moveTo(vx - vw * 1.12, vy - hStory + 1 * z);
+    ctx.lineTo(vx, vy + vh - hStory + 1.5 * z);
+    ctx.lineTo(vx, vy - vh * 0.6 - hStory - 10.5 * z);
+    ctx.closePath();
+    ctx.fill();
+
+    // Cute companion cottage & blooming yard tree on the right!
+    const tx = px + tileW * 0.22;
+    const ty = midY + 4 * z;
+    ctx.fillStyle = "#4E9456";
+    ctx.beginPath();
+    ctx.arc(tx, ty - 10 * z, 6.8 * z, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#F9A8D4";
+    ctx.beginPath();
+    ctx.arc(tx - 1.5 * z, ty - 12 * z, 3.2 * z, 0, Math.PI * 2);
+    ctx.fill();
+
+    // White picket garden fence along front corner
+    ctx.strokeStyle = "#FFFDF9";
+    ctx.lineWidth = 1.6 * z;
+    ctx.beginPath();
+    ctx.moveTo(px - hw * 0.75, midY + hh * 0.35);
+    ctx.lineTo(px, midY + hh * 0.85);
+    ctx.lineTo(px + hw * 0.72, midY + hh * 0.35);
+    ctx.stroke();
+  } else {
+    // Scenic Japanese Hot-Spring Onsen Pavilion (景点区 · 秘境温泉馆)
+    const ox2 = px - 5 * z;
+    const oy2 = midY - 2 * z;
+    const w2 = tileW * 0.26;
+    const h2 = tileH * 0.26;
+    const bh = (15 + (level - 1) * 4) * z;
+
+    // Steaming turquoise outdoor rocky rotenburo hot-spring pool in front!
+    const poolX = px + 9 * z;
+    const poolY = midY + 5 * z;
+    ctx.fillStyle = "#7D787E";
+    ctx.beginPath();
+    ctx.ellipse(poolX, poolY, 13 * z, 7.5 * z, 0, 0, Math.PI * 2);
+    ctx.fill();
+    const pGrad = ctx.createRadialGradient(poolX, poolY, 1.5 * z, poolX, poolY, 10 * z);
+    pGrad.addColorStop(0, "#E0F2FE");
+    pGrad.addColorStop(1, "#0EA5E9");
+    ctx.fillStyle = pGrad;
+    ctx.beginPath();
+    ctx.ellipse(poolX, poolY, 9.8 * z, 5.2 * z, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Traditional dark cedar timber bathhouse walls
+    ctx.fillStyle = "#6B4428";
+    ctx.beginPath();
+    ctx.moveTo(ox2 - w2, oy2);
+    ctx.lineTo(ox2, oy2 + h2);
+    ctx.lineTo(ox2, oy2 + h2 - bh);
+    ctx.lineTo(ox2 - w2, oy2 - bh);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.fillStyle = "#54331C";
+    ctx.beginPath();
+    ctx.moveTo(ox2 + w2, oy2);
+    ctx.lineTo(ox2, oy2 + h2);
+    ctx.lineTo(ox2, oy2 + h2 - bh);
+    ctx.lineTo(ox2 + w2, oy2 - bh);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing golden shoji windows + crimson "汤" noren curtain
+    ctx.fillStyle = "#FEF08A";
+    ctx.fillRect(ox2 - w2 * 0.65, oy2 - bh * 0.6, 6 * z, 6.5 * z);
+    ctx.fillStyle = "#DC2626";
+    ctx.fillRect(ox2 + w2 * 0.16, oy2 - bh * 0.45, 7 * z, 5.2 * z);
+
+    // Curved Japanese dark slate tile roof (kawara)
+    ctx.fillStyle = "#334155";
+    ctx.beginPath();
+    ctx.moveTo(ox2 - w2 * 1.25, oy2 - bh + 2 * z);
+    ctx.quadraticCurveTo(ox2, oy2 + h2 - bh + 4 * z, ox2 + w2 * 1.25, oy2 - bh + 2 * z);
+    ctx.lineTo(ox2, oy2 - h2 * 0.5 - bh - 11 * z);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#F59E0B";
+    ctx.lineWidth = 1.2 * z;
+    ctx.beginPath();
+    ctx.moveTo(ox2 - 8 * z, oy2 - h2 * 0.5 - bh - 9 * z);
+    ctx.lineTo(ox2 + 8 * z, oy2 - h2 * 0.5 - bh - 9 * z);
+    ctx.stroke();
+
+    // Animated rising hot-spring steam over the outdoor bath!
+    for (let si = 0; si < 3; si++) {
+      const sp = (t * 0.45 + si * 0.33) % 1;
+      ctx.fillStyle = `rgba(255, 252, 255, ${(1 - sp) * 0.62})`;
+      ctx.beginPath();
+      ctx.arc(
+        poolX + Math.sin(t * 2 + si * 2) * 3.5 * z,
+        poolY - 2 * z - sp * 20 * z,
+        (2.8 + sp * 4.2) * z,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+}
 
 export function drawIsoDiamond(
   ctx: CanvasRenderingContext2D,
