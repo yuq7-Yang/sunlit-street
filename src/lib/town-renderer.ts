@@ -290,32 +290,32 @@ export function drawFishingBoat(
     ctx.stroke();
   }
 
-  // Refined borderless frosted maritime tag (no emoji clutter, no thick white stroke)
+  // Ultra-minimal frosted pill badge on the ocean boat (icon-first visual feel!)
   const label =
     status.state === "ready"
-      ? "满舱返港 · 点击收网"
+      ? "收网"
       : status.state === "sailing"
-      ? `远海捕捞 · ${status.remainSec}s`
-      : `渔港 · ${status.boatLevel}级渔船`;
-  ctx.font = `600 ${Math.max(10, Math.round(11 * z))}px "PingFang SC", "Microsoft YaHei", sans-serif`;
-  const tw = ctx.measureText(label).width + 16 * z;
-  const th = 19 * z;
+      ? `${status.remainSec}s`
+      : `Lv.${status.boatLevel}`;
+  ctx.font = `700 ${Math.max(9.5, Math.round(10.5 * z))}px ui-monospace, SFMono-Regular, monospace`;
+  const tw = ctx.measureText(label).width + 14 * z;
+  const th = 17 * z;
   const ty = by - labelOffsetY;
 
   ctx.shadowColor = "rgba(4, 18, 34, 0.35)";
   ctx.shadowBlur = 8 * z;
   ctx.fillStyle =
     status.state === "ready"
-      ? "rgba(180, 83, 9, 0.9)"
-      : "rgba(9, 32, 54, 0.76)";
+      ? "rgba(217, 119, 6, 0.92)"
+      : "rgba(9, 32, 54, 0.72)";
   ctx.beginPath();
-  ctx.roundRect(bx - tw * 0.5, ty - th * 0.5, tw, th, 9.5 * z);
+  ctx.roundRect(bx - tw * 0.5, ty - th * 0.5, tw, th, 8.5 * z);
   ctx.fill();
   ctx.shadowColor = "transparent";
 
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = status.state === "ready" ? "#FEF3C7" : "#F0F9FF";
+  ctx.fillStyle = status.state === "ready" ? "#FFFBEB" : "#E0F2FE";
   ctx.fillText(label, bx, ty + 0.5);
 
   ctx.restore();

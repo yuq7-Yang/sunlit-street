@@ -1137,6 +1137,7 @@ export interface FishingGroundSpec {
   baseDurationSec: number;
   minBoatLevel: number;
   accentColor: string;
+  previewSpecies: string[];
   description: string;
 }
 
@@ -1144,32 +1145,35 @@ export const FISHING_GROUNDS: FishingGroundSpec[] = [
   {
     id: "nearshore",
     name: "近海浅滩",
-    subtitle: "晴空近岸 · 沙丁鱼、海鲈与银鲳",
+    subtitle: "沙丁 · 青花 · 银鲳",
     costCash: 120,
     baseDurationSec: 15,
     minBoatLevel: 1,
     accentColor: "#7DD3FC",
-    description: "水深二十米内的阳光浅滩，鱼群密布，出海成本低、回本稳。",
+    previewSpecies: ["mackerel", "yellow_croaker_s", "silver_pomfret"],
+    description: "水深二十米内的阳光浅滩。",
   },
   {
     id: "sakura_reef",
     name: "樱湾深礁",
-    subtitle: "暖流礁带 · 真鲷、石斑与伊势龙虾",
+    subtitle: "真鲷 · 石斑 · 龙虾",
     costCash: 350,
     baseDurationSec: 25,
     minBoatLevel: 2,
     accentColor: "#F9A8D4",
-    description: "樱花岛外侧的火山岩礁暖流带，盛产中高档海鲜与贝甲。",
+    previewSpecies: ["red_snapper", "sakura_shrimp", "ise_lobster"],
+    description: "樱花岛外侧火山岩礁暖流带。",
   },
   {
     id: "deep_ocean",
     name: "黄金远洋",
-    subtitle: "百米蓝水 · 旗鱼、帝王蟹与金枪鱼王",
+    subtitle: "旗鱼 · 帝王蟹 · 金枪鱼",
     costCash: 750,
     baseDurationSec: 35,
     minBoatLevel: 3,
     accentColor: "#FDE047",
-    description: "外海深蓝洋流区，高品级鱼种与 S 级传世鱼王出没于此。",
+    previewSpecies: ["golden_marlin", "king_crab", "bluefin_king"],
+    description: "外海深蓝洋流区，传世鱼王出没。",
   },
 ];
 
@@ -1259,13 +1263,13 @@ export const FISH_SPECIES: FishSpeciesSpec[] = [
   { id: "silver_pomfret", name: "晴空银鲳", grade: "C", rarity: "良品", score: 35, basePrice: 185, weight: 16, bodyShape: "round", primaryColor: "#F1F5F9", accentColor: "#38BDF8", grounds: ["nearshore", "sakura_reef"], note: "体扁如玉盘，清蒸即得鲜甜本味。" },
   { id: "turbot", name: "深水多宝鱼", grade: "C", rarity: "良品", score: 40, basePrice: 210, weight: 14, bodyShape: "round", primaryColor: "#D6C5A9", accentColor: "#785D42", grounds: ["nearshore", "sakura_reef"], note: "潜伏在细沙海底，裙边胶质丰厚。" },
   { id: "sakura_shrimp", name: "樱海甜虾", grade: "C", rarity: "良品", score: 45, basePrice: 240, weight: 15, bodyShape: "lobster", primaryColor: "#FBCFE8", accentColor: "#F472B6", grounds: ["sakura_reef"], note: "外壳透粉晶莹，入口微甜柔糯。" },
-  { id: "sea_urchin", name: "紫刺海胆", grade: "C", rarity: "良品", score: 48, basePrice: 255, weight: 12, bodyShape: "shell", primaryColor: "#581C87", accentColor: "#FBBF24", grounds: ["nearshore", "sakura_reef"], note: "栖息在藻类丰茂的暗礁缝隙，海胆黄浓郁。" },
+  { id: "sea_urchin", name: "太阳海星", grade: "C", rarity: "良品", score: 48, basePrice: 255, weight: 12, bodyShape: "shell", primaryColor: "#F59E0B", accentColor: "#FBBF24", grounds: ["nearshore", "sakura_reef"], note: "礁底多腕金橙海星。" },
   { id: "red_snapper", name: "樱湾真鲷", grade: "C", rarity: "良品", score: 52, basePrice: 288, weight: 14, bodyShape: "round", primaryColor: "#FCA5A5", accentColor: "#DC2626", grounds: ["nearshore", "sakura_reef"], note: "鱼鳞呈绯红色，海市极受欢迎的喜庆鱼种。" },
   { id: "grouper", name: "青斑石斑鱼", grade: "C", rarity: "良品", score: 58, basePrice: 315, weight: 12, bodyShape: "round", primaryColor: "#6EE7B7", accentColor: "#065F46", grounds: ["sakura_reef", "deep_ocean"], note: "隐匿于珊瑚洞穴，肉质爽滑弹牙。" },
 
   // B 级 · 稀罕海味（5种）
   { id: "king_mackerel", name: "蓝点马鲛鱼", grade: "B", rarity: "稀罕", score: 85, basePrice: 420, weight: 9, bodyShape: "slim", primaryColor: "#7DD3FC", accentColor: "#0369A1", grounds: ["sakura_reef", "deep_ocean"], note: "泳速极快的洄游猎手，鱼肉洁白肥厚。" },
-  { id: "octopus", name: "礁岩大章鱼", grade: "B", rarity: "稀罕", score: 92, basePrice: 455, weight: 8.5, bodyShape: "octopus", primaryColor: "#FB923C", accentColor: "#9A3412", grounds: ["sakura_reef", "deep_ocean"], note: "擅长变色伏击，须腕劲道爽脆。" },
+  { id: "octopus", name: "长鳍鱿鱼", grade: "B", rarity: "稀罕", score: 92, basePrice: 455, weight: 8.5, bodyShape: "octopus", primaryColor: "#FB923C", accentColor: "#9A3412", grounds: ["sakura_reef", "deep_ocean"], note: "深海透明赤色长鳍鱿鱼。" },
   { id: "tiger_prawn", name: "深礁九节虾", grade: "B", rarity: "稀罕", score: 105, basePrice: 510, weight: 8, bodyShape: "lobster", primaryColor: "#FDBA74", accentColor: "#7C2D12", grounds: ["sakura_reef", "deep_ocean"], note: "体节斑纹清晰，个体硕大饱满。" },
   { id: "hairy_crab", name: "寒流红毛蟹", grade: "B", rarity: "稀罕", score: 118, basePrice: 580, weight: 7.5, bodyShape: "crab", primaryColor: "#F87171", accentColor: "#991B1B", grounds: ["sakura_reef", "deep_ocean"], note: "深礁低温带的珍味蟹种，蟹膏甘醇。" },
   { id: "big_croaker", name: "野生大黄鱼", grade: "B", rarity: "稀罕", score: 135, basePrice: 675, weight: 6.5, bodyShape: "round", primaryColor: "#FCD34D", accentColor: "#B45309", grounds: ["nearshore", "sakura_reef", "deep_ocean"], note: "通身鎏金，近海已极为罕见的珍贵鱼群。" },
@@ -1278,7 +1282,7 @@ export const FISH_SPECIES: FishSpeciesSpec[] = [
 
   // S 级 · 传世鱼王（3种）
   { id: "golden_marlin", name: "黄金剑旗鱼", grade: "S", rarity: "传世", score: 520, basePrice: 1880, weight: 1.6, bodyShape: "giant", primaryColor: "#FDE047", accentColor: "#0284C7", grounds: ["deep_ocean"], note: "长吻如矛、鳍展似帆，跃出夕阳海面的远洋王者。" },
-  { id: "oarfish", name: "银鳞皇带鱼", grade: "S", rarity: "传世", score: 720, basePrice: 2450, weight: 1.1, bodyShape: "ribbon", primaryColor: "#F8FAFC", accentColor: "#EF4444", grounds: ["sakura_reef", "deep_ocean"], note: "绯红冠羽随波游曳，渔民口中难得一见的深海瑞兽。" },
+  { id: "oarfish", name: "深海长帆旗鱼", grade: "S", rarity: "传世", score: 720, basePrice: 2450, weight: 1.1, bodyShape: "giant", primaryColor: "#38BDF8", accentColor: "#1D4ED8", grounds: ["sakura_reef", "deep_ocean"], note: "高帆如翼的深海迅捷鱼王。" },
   { id: "bluefin_king", name: "蓝鳍金枪鱼王", grade: "S", rarity: "传世", score: 1000, basePrice: 3200, weight: 0.9, bodyShape: "giant", primaryColor: "#38BDF8", accentColor: "#1E3A8A", grounds: ["deep_ocean"], note: "百斤以上的深蓝巨物，鱼市开拍即刷新全岛纪录。" },
 ];
 

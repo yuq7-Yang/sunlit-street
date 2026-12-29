@@ -153,7 +153,7 @@ export function H5GameApp() {
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [leftCollapsed, setLeftCollapsed] = useState<boolean>(false);
   const [dockZone, setDockZone] = useState<"全部" | ZoneCategory>("全部");
-  const [showShopHud, setShowShopHud] = useState<boolean>(true);
+  const [showShopHud, setShowShopHud] = useState<boolean>(false);
   const [rushWaveTick, setRushWaveTick] = useState<number>(0);
   const [bellCooldown, setBellCooldown] = useState<number>(0);
   const [fishingNow, setFishingNow] = useState<number>(() => Date.now());
@@ -923,18 +923,8 @@ export function H5GameApp() {
             </div>
           )}
 
-          <div className="flex items-start justify-between gap-2 px-0.5">
-            {currentMilestone ? (
-              <div className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-[#CBB694] bg-[#FFFBF2]/90 px-2.5 py-1 text-[11px] font-semibold text-[#4E3E30] shadow-sm backdrop-blur-sm">
-                <span className="text-[#9C6514]">目标</span>
-                <span>{currentMilestone.title}</span>
-                <span className="rounded bg-[#F6E4BA] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7C5012]">
-                  +¥{currentMilestone.rewardCash}
-                </span>
-              </div>
-            ) : (
-              <div />
-            )}
+          <div className="flex items-start justify-end gap-2 px-0.5">
+            {currentMilestone ? null : null}
 
             <div className="flex flex-col items-end gap-1">
               {movingFromCell !== null && movingSourceDef && (

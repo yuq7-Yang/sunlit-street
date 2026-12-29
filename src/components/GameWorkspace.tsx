@@ -11,6 +11,8 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  CloudRain,
+  Coins,
   Eye,
   EyeOff,
   FastForward,
@@ -25,8 +27,10 @@ import {
   Sparkles,
   Star,
   Store,
+  Sun,
   Ticket,
   Trash2,
+  TrendingUp,
   UserCircle2,
   UserPlus,
   Users,
@@ -117,7 +121,7 @@ export function GameWorkspace({
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
   const [leftCollapsed, setLeftCollapsed] = useState<boolean>(false);
   const [dockZone, setDockZone] = useState<"全部" | ZoneCategory>("全部");
-  const [showShopHud, setShowShopHud] = useState<boolean>(true);
+  const [showShopHud, setShowShopHud] = useState<boolean>(false);
   const [rushWaveTick, setRushWaveTick] = useState<number>(0);
   const [bellCooldown, setBellCooldown] = useState<number>(0);
   const [fishingNow, setFishingNow] = useState<number>(() => Date.now());
@@ -575,23 +579,22 @@ export function GameWorkspace({
         <div className="mx-auto flex max-w-[1440px] flex-col gap-1.5">
           {!topCollapsed ? (
             <div className="flex flex-col items-center">
-              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFFDF8]/76 px-5 py-2 shadow-[0_6px_24px_rgba(24,20,16,0.1)] backdrop-blur-md">
-            {/* Left: Street Identity & Core Economy (Editorial Serif + Hairline Dividers) */}
+              <div className="pointer-events-auto flex w-full flex-wrap items-center justify-between gap-2 rounded-2xl bg-[#FFFDF8]/72 px-4 py-1.5 shadow-[0_6px_22px_rgba(24,20,16,0.1)] backdrop-blur-md">
+            {/* Left: Visual Icon + Number Economy Strip (Minimal Text!) */}
             <div className="flex flex-wrap items-center gap-3 text-xs">
-              <div className="flex items-baseline gap-2 pr-1">
-                <span className="font-display text-[16px] font-bold tracking-wider text-[#261E16]">
-                  {town.name}
-                </span>
-                <span className="text-[11px] font-semibold tracking-wide text-[#2A6B45]">
-                  {town.analysis.townRank.title}
-                </span>
-              </div>
+              <span
+                className="font-display text-[15.5px] font-bold tracking-wider text-[#261E16]"
+                title={`${town.name} · ${town.analysis.townRank.title}`}
+              >
+                {town.name}
+              </span>
 
               <span className="h-3.5 w-px bg-[#3A2D22]/15" />
 
               <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[14.5px] font-bold tabular-nums text-[#1E6B40]">
-                  ¥{displayCash.toLocaleString()}
+                <Coins className="h-3.5 w-3.5 text-[#1E6B40]" />
+                <span className="font-mono text-[14px] font-bold tabular-nums text-[#1E6B40]">
+                  {displayCash.toLocaleString()}
                 </span>
                 {town.cash < 500 && (
                   <button
@@ -599,58 +602,62 @@ export function GameWorkspace({
                     onClick={() =>
                       dispatchAction(
                         { action: "emergency_loan" },
-                        { cellIndex: -1, text: "周转借款 +¥2000", color: "#34D399" }
+                        { cellIndex: -1, text: "+¥2000", color: "#34D399" }
                       )
                     }
-                    className="px-1.5 py-0.5 text-[11px] font-bold text-rose-700 transition hover:scale-105"
+                    className="px-1 text-[11px] font-bold text-rose-700"
                   >
-                    周转借款
+                    +借款
                   </button>
                 )}
               </div>
 
               <span className="h-3.5 w-px bg-[#3A2D22]/15" />
 
-              <div className="flex items-center gap-1 font-semibold text-[#9C6514]">
+              <div className="flex items-center gap-1 font-semibold text-[#9C6514]" title="街区口碑">
                 <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
                 <span className="font-mono tabular-nums">{town.reputation}</span>
               </div>
 
-              <span className="h-3.5 w-px bg-[#3A2D22]/15" />
-
-              <div className="flex items-center gap-2 text-[#4A3B2F]">
-                <span className="font-semibold">第 {town.day} 日</span>
-                <span className="text-[11px] font-medium text-[#6E5338]">
-                  {weatherDef.name}
-                </span>
+              <div
+                className="flex items-center gap-1 text-[#4A3B2F]"
+                title={`第 ${town.day} 日 · ${weatherDef.name}`}
+              >
+                {town.weather === "light_rain" ? (
+                  <CloudRain className="h-3.5 w-3.5 text-[#2E6996]" />
+                ) : (
+                  <Sun className="h-3.5 w-3.5 text-amber-500" />
+                )}
+                <span className="font-mono font-semibold">D{town.day}</span>
               </div>
 
-              <div className="hidden items-center gap-2.5 text-[11px] text-[#5B4D40] lg:flex">
+              <div className="hidden items-center gap-3 text-[11.5px] text-[#5B4D40] md:flex">
                 <span className="h-3.5 w-px bg-[#3A2D22]/15" />
-                <span className="flex items-center gap-1 font-medium">
+                <span className="flex items-center gap-1 font-mono font-semibold" title="今日客流">
                   <Users className="h-3.5 w-3.5 text-[#2E6996]" />
                   {town.analysis.totalVisitors}
                 </span>
-                <span className="font-mono font-semibold tabular-nums text-[#1E6B40]">
-                  日净{" "}
+                <span
+                  className="flex items-center gap-1 font-mono font-semibold tabular-nums text-[#1E6B40]"
+                  title={`预估日净 · 总资产 ¥${Math.round(town.netWorth).toLocaleString()}`}
+                >
+                  <TrendingUp className="h-3.5 w-3.5" />
                   {town.analysis.totalExpectedProfit >= 0
-                    ? `+¥${town.analysis.totalExpectedProfit}`
-                    : `-¥${Math.abs(town.analysis.totalExpectedProfit)}`}
-                </span>
-                <span className="font-mono text-[#6E5E4F]">
-                  资产 ¥{Math.round(town.netWorth).toLocaleString()}
+                    ? `+${town.analysis.totalExpectedProfit.toLocaleString()}`
+                    : town.analysis.totalExpectedProfit.toLocaleString()}
                 </span>
               </div>
             </div>
 
-            {/* Right: Borderless Icon + Text Actions */}
+            {/* Right: Icon-First Utility Controls */}
             <div className="flex items-center gap-2">
               <button
                 onClick={() => {
                   sfx.click();
                   setDrawer("store");
                 }}
-                className="flex items-center gap-1 px-1.5 py-1 font-mono text-xs font-black text-amber-800 transition hover:scale-105"
+                title="庆典券与商店"
+                className="flex items-center gap-1 px-1 py-1 font-mono text-xs font-bold text-amber-800 transition hover:scale-105"
               >
                 <Ticket className="h-4 w-4 text-amber-600" />
                 <span>{user.credits}</span>
@@ -659,8 +666,8 @@ export function GameWorkspace({
               <div className="hidden items-center gap-0.5 sm:flex">
                 <button
                   onClick={() => setSimSpeed(0)}
-                  title="暂停行人"
-                  className={`rounded-lg p-1.5 transition hover:scale-110 ${
+                  title="暂停"
+                  className={`p-1 transition hover:scale-110 ${
                     simSpeed === 0 ? "text-[#B8453B]" : "text-[#5B4D40]"
                   }`}
                 >
@@ -668,7 +675,7 @@ export function GameWorkspace({
                 </button>
                 <button
                   onClick={() => setSimSpeed(1)}
-                  className={`px-1.5 py-1 font-mono text-xs font-black transition hover:scale-110 ${
+                  className={`px-1 py-0.5 font-mono text-xs font-bold transition hover:scale-110 ${
                     simSpeed === 1 ? "text-[#C25134] underline underline-offset-4" : "text-[#6E5E4F]"
                   }`}
                 >
@@ -676,7 +683,7 @@ export function GameWorkspace({
                 </button>
                 <button
                   onClick={() => setSimSpeed(2)}
-                  className={`px-1.5 py-1 font-mono text-xs font-black transition hover:scale-110 ${
+                  className={`px-1 py-0.5 font-mono text-xs font-bold transition hover:scale-110 ${
                     simSpeed === 2 ? "text-[#C25134] underline underline-offset-4" : "text-[#6E5E4F]"
                   }`}
                 >
@@ -690,7 +697,7 @@ export function GameWorkspace({
                     setZoom((z) => Math.max(0.65, Number((z - 0.15).toFixed(2))))
                   }
                   title="缩小"
-                  className="p-1.5 text-[#5B4D40] transition hover:scale-110 hover:text-[#2D2218]"
+                  className="p-1 text-[#5B4D40] transition hover:scale-110 hover:text-[#2D2218]"
                 >
                   <ZoomOut className="h-4 w-4" />
                 </button>
@@ -699,7 +706,7 @@ export function GameWorkspace({
                     setZoom((z) => Math.min(1.65, Number((z + 0.15).toFixed(2))))
                   }
                   title="放大"
-                  className="p-1.5 text-[#5B4D40] transition hover:scale-110 hover:text-[#2D2218]"
+                  className="p-1 text-[#5B4D40] transition hover:scale-110 hover:text-[#2D2218]"
                 >
                   <ZoomIn className="h-4 w-4" />
                 </button>
@@ -708,14 +715,15 @@ export function GameWorkspace({
               <button
                 disabled={busy || Boolean(town.activeEvent)}
                 onClick={() => dispatchAction({ action: "settle_day" })}
-                className="flex items-center gap-1 px-2 py-1 text-xs font-black text-[#C44528] transition hover:scale-105 active:scale-95 disabled:opacity-45"
+                title={town.festivalActive ? "烟花祭日结" : "营业日结"}
+                className="flex items-center gap-1 px-1.5 py-1 text-xs font-bold text-[#C44528] transition hover:scale-105 active:scale-95 disabled:opacity-45"
               >
                 {town.festivalActive ? (
                   <FastForward className="h-4 w-4 text-[#D95334]" />
                 ) : (
                   <Play className="h-4 w-4 fill-[#D95334] text-[#D95334]" />
                 )}
-                {town.festivalActive ? "烟花祭结算" : "营业结算"}
+                <span>结算</span>
               </button>
 
               <button
@@ -723,17 +731,12 @@ export function GameWorkspace({
                   sfx.click();
                   setShowShopHud((v) => !v);
                 }}
-                title={showShopHud ? "隐藏地图店况标签" : "显示地图店况标签"}
-                className={`flex items-center gap-1 px-1.5 py-1 text-xs font-bold transition hover:scale-105 ${
+                title={showShopHud ? "隐藏店况标牌" : "显示店况标牌"}
+                className={`p-1 transition hover:scale-110 ${
                   showShopHud ? "text-[#1F6B35]" : "text-[#7D6D5E]"
                 }`}
               >
-                {showShopHud ? (
-                  <Eye className="h-4 w-4" />
-                ) : (
-                  <EyeOff className="h-4 w-4" />
-                )}
-                <span className="hidden xl:inline">店况</span>
+                {showShopHud ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
               </button>
 
               <button
@@ -742,17 +745,16 @@ export function GameWorkspace({
                   setTutorialStep(0);
                   setTutorialOpen((v) => !v);
                 }}
-                title="掌柜新手教程"
-                className="flex items-center gap-1 px-1.5 py-1 text-xs font-bold text-[#4A3B2F] transition hover:scale-105"
+                title="新手指南"
+                className="p-1 text-[#4A3B2F] transition hover:scale-110"
               >
                 <HelpCircle className="h-4 w-4 text-[#9C6514]" />
-                <span className="hidden lg:inline">教程</span>
               </button>
 
               <button
                 onClick={toggleMute}
-                title={muted ? "开启声音" : "静音"}
-                className="p-1.5 text-[#4A3B2F] transition hover:scale-110"
+                title={muted ? "开启音效" : "静音"}
+                className="p-1 text-[#4A3B2F] transition hover:scale-110"
               >
                 {muted ? (
                   <VolumeX className="h-4 w-4 text-[#9C8D7E]" />
@@ -767,13 +769,10 @@ export function GameWorkspace({
                   setDrawer("account");
                 }}
                 title={user.username}
-                className="flex items-center gap-1 px-1.5 py-1 text-xs font-bold text-[#3A2D22] transition hover:scale-105"
+                className="p-1 text-[#3A2D22] transition hover:scale-110"
               >
                 <UserCircle2 className="h-4 w-4 text-[#9C6514]" />
-                <span className="hidden md:inline">{user.username}</span>
               </button>
-            </div>
-          </div>
 
               <button
                 type="button"
@@ -782,11 +781,12 @@ export function GameWorkspace({
                   setTopCollapsed(true);
                 }}
                 title="收起顶栏"
-                className="pointer-events-auto mt-1 flex items-center gap-1 px-2.5 py-0.5 text-[11px] font-black text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.95)] transition hover:scale-105"
+                className="p-1 text-[#6E5E4F] transition hover:scale-110"
               >
-                <ChevronUp className="h-3.5 w-3.5" />
-                收起顶栏
+                <ChevronUp className="h-4 w-4" />
               </button>
+            </div>
+          </div>
             </div>
           ) : (
             <div className="flex justify-center">
@@ -818,19 +818,9 @@ export function GameWorkspace({
             </div>
           )}
 
-          {/* Tucked Sub-row: Compact Milestone Tag (Left) + Armed/Toast Status (Center) */}
-          <div className="flex items-start justify-between gap-2 px-1">
-            {currentMilestone ? (
-              <div className="pointer-events-auto inline-flex items-center gap-2 rounded-xl border border-[#CBB694] bg-[#FFFBF2]/90 px-3 py-1 text-[11px] font-semibold text-[#4E3E30] shadow-sm backdrop-blur-sm">
-                <span className="text-[#9C6514]">街区目标</span>
-                <span>{currentMilestone.title}</span>
-                <span className="rounded bg-[#F6E4BA] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7C5012]">
-                  +¥{currentMilestone.rewardCash}
-                </span>
-              </div>
-            ) : (
-              <div />
-            )}
+          {/* Tucked Sub-row: Minimal Armed/Toast Notifications Only */}
+          <div className="flex items-start justify-end gap-2 px-1">
+            {currentMilestone ? null : null}
 
             <div className="flex flex-col items-end gap-1.5">
               {movingFromCell !== null && movingSourceDef && (

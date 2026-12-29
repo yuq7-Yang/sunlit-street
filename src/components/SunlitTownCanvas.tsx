@@ -153,25 +153,25 @@ const SHIRTS = [
 ];
 const HAIRS = ["#2F2620", "#593E2B", "#825432", "#262C36", "#9E6A3B"];
 
-// Grounded, calm, authentic everyday visitor whispers per building
+// Minimal, natural 2-3 character coastal whispers (zero AI chatter)
 const SHOP_BUBBLES: Record<TileKind, string[]> = {
-  villa: ["推窗就能看海", "邻里间挺安静", "早安，海风真好", "花台开得不错"],
-  cafe: ["手冲香气很醇", "靠窗位挺清净", "来杯冰海盐拿铁", "坐下歇一会儿"],
-  bakery: ["刚出炉的麦香", "可颂外皮真酥", "买条法棍带走", "黄油味道很正"],
-  ramen: ["高汤鲜得很透", "加颗溏心蛋吧", "热汤下肚真暖", "面条火候刚好"],
-  bookstore: ["挑本画册回去", "书店里很安静", "翻会儿游记", "明信片挺别致"],
-  park: ["微风吹着舒服", "喷泉边挺凉快", "停下来看会儿花", "光线照得真柔"],
-  boutique: ["这件亚麻挺衬", "橱窗陈列讲究", "挑顶草帽戴上", "手工织品细致"],
-  cinema: ["正好赶上开场", "买份焦糖爆米花", "怀旧影厅氛围好", "看完顺路逛逛"],
-  onsen: ["泡完浑身轻松", "山泉热气暖人", "泉水挺滑润", "庭院清幽雅致"],
-  ferris: ["能看见远方邻岛", "高处海风清凉", "全岛风景尽收", "光线洒在海面上"],
-  monument: ["整点钟声浑厚", "在这拍张留影", "地标气派得很"],
-  station: ["刚下班车过来", "慢慢沿街走走", "听朋友推荐来的"],
-  road: ["石板路走着舒坦", "海浪声很治愈", "街景错落有致", "慢步逛逛挺好"],
+  villa: ["看海", "清净", "早安"],
+  cafe: ["好香", "拿铁", "歇会儿"],
+  bakery: ["麦香", "可颂", "刚出炉"],
+  ramen: ["鲜甜", "热汤", "暖胃"],
+  bookstore: ["安静", "翻书", "画册"],
+  park: ["微风", "凉快", "花香"],
+  boutique: ["精致", "草帽", "好看"],
+  cinema: ["开场", "影厅", "怀旧"],
+  onsen: ["舒坦", "暖和", "泉雾"],
+  ferris: ["海景", "高处", "壮观"],
+  monument: ["钟声", "地标"],
+  station: ["到站", "逛逛"],
+  road: ["海风", "惬意", "悠闲"],
 };
 
-const CROWDED_BUBBLES = ["前面排了会儿队", "店里客人不少", "稍等片刻吧"];
-const PREMIUM_BUBBLES = ["价位偏高一些", "品质倒是不错", "偶尔犒劳自己"];
+const CROWDED_BUBBLES = ["排队", "人多"];
+const PREMIUM_BUBBLES = ["偏贵", "精致"];
 
 let lastPickedBubble = "";
 function pickVariedBubble(pool: string[]): string {
@@ -2451,11 +2451,11 @@ export function SunlitTownCanvas({
               ctx.stroke();
               ctx.restore();
             }
-            // Spatial de-overlap: keep at most 3 calm, readable visitor whispers on screen at once!
+            // Spatial de-overlap: keep at most 2 minimal whispers spaced cleanly apart
             let displayBubble: string | undefined = undefined;
-            if (w.bubble && shownBubbles.length < 3) {
+            if (w.bubble && shownBubbles.length < 2) {
               const overlaps = shownBubbles.some(
-                (b) => Math.abs(b.x - w.x) < 120 && Math.abs(b.y - w.y) < 42
+                (b) => Math.abs(b.x - w.x) < 140 && Math.abs(b.y - w.y) < 50
               );
               if (!overlaps) {
                 displayBubble = w.bubble;
