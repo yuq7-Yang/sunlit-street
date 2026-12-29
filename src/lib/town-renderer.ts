@@ -11,6 +11,190 @@ export interface NeighborIslandHitbox {
 }
 
 /**
+ * Renders the photorealistic 3D aerial island landmass PNG anchored accurately beneath the 10x10
+ * isometric town grid, enriched with subtle real-time ocean reef shimmer, breathing shoreline surf,
+ * animated mountain waterfall mist, steaming natural onsen pools (sakura_onsen), and rotating
+ * coastal lighthouse beam (golden_harbor)!
+ */
+export function drawRealisticIslandBase(
+  ctx: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  ox: number,
+  oy: number,
+  gridW: number,
+  gridH: number,
+  z: number,
+  islandId: IslandId,
+  t: number
+) {
+  const cfg =
+    islandId === "sakura_onsen"
+      ? {
+          widthMult: 1.6,
+          centerYFrac: 0.568,
+          reefColor: "rgba(125, 211, 252, 0.28)",
+          wfXFrac: 0.54,
+          wfTopFrac: 0.22,
+          wfBotFrac: 0.34,
+        }
+      : islandId === "golden_harbor"
+      ? {
+          widthMult: 1.66,
+          centerYFrac: 0.595,
+          reefColor: "rgba(253, 224, 128, 0.22)",
+          wfXFrac: 0.55,
+          wfTopFrac: 0.23,
+          wfBotFrac: 0.36,
+        }
+      : {
+          widthMult: 1.56,
+          centerYFrac: 0.605,
+          reefColor: "rgba(56, 189, 248, 0.3)",
+          wfXFrac: 0.538,
+          wfTopFrac: 0.21,
+          wfBotFrac: 0.33,
+        };
+
+  const drawW = gridW * cfg.widthMult;
+  const aspect = img.naturalHeight / img.naturalWidth;
+  const drawH = drawW * aspect;
+  const gridCenterY = oy + gridH * 0.5;
+  const drawX = ox - drawW * 0.5;
+  const drawY = gridCenterY - drawH * cfg.centerYFrac;
+
+  ctx.save();
+  // 1. Soft underwater reef & lower-coastline contact shadow strictly under the waterline (never rising into the sky!)
+  const reefCx = ox;
+  const reefCy = drawY + drawH * 0.69;
+  const reefGrad = ctx.createRadialGradient(
+    reefCx,
+    reefCy,
+    drawW * 0.18,
+    reefCx,
+    reefCy,
+    drawW * 0.52
+  );
+  reefGrad.addColorStop(0, "rgba(8, 28, 48, 0.36)");
+  reefGrad.addColorStop(0.55, cfg.reefColor);
+  reefGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+  ctx.fillStyle = reefGrad;
+  ctx.beginPath();
+  ctx.ellipse(reefCx, reefCy, drawW * 0.51, drawH * 0.28, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Photorealistic 3D Aerial Island Terrain Image!
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, drawX, drawY, drawW, drawH);
+
+  // Subtle localized surf-foam sparkles lapping gently right along the lower sandy coves
+  const covePts: [number, number][] = [
+    [0.16, 0.65],
+    [0.27, 0.78],
+    [0.42, 0.89],
+    [0.58, 0.89],
+    [0.74, 0.78],
+    [0.85, 0.64],
+  ];
+  for (let ci = 0; ci < covePts.length; ci++) {
+    const [fx, fy] = covePts[ci];
+    const wave = 0.35 + 0.65 * Math.max(0, Math.sin(t * 2.1 + ci * 1.15));
+    const sx = drawX + drawW * fx;
+    const sy = drawY + drawH * fy + Math.sin(t * 1.8 + ci) * 1.5 * z;
+    ctx.strokeStyle = `rgba(255, 255, 255, ${wave * 0.42})`;
+    ctx.lineWidth = 1.6 * z;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.arc(sx, sy, (10 + wave * 5) * z, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+  }
+
+  // 3. Subtle Live Atmospheric Motion Overlays synced to Real Terrain Features
+  // 3a. Shimmering animated waterfall spray & rising mist over the real mountain waterfall!
+  const wfX = drawX + drawW * cfg.wfXFrac;
+  const wfTopY = drawY + drawH * cfg.wfTopFrac;
+  const wfBotY = drawY + drawH * cfg.wfBotFrac;
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+  ctx.lineWidth = 1.5 * z;
+  ctx.lineCap = "round";
+  for (let i = 0; i < 3; i++) {
+    const p = (t * 1.4 + i * 0.33) % 1;
+    const sy = wfTopY + p * (wfBotY - wfTopY - 8 * z);
+    const sx = wfX + (i - 1) * 3.2 * z;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(sx, sy + 9 * z);
+    ctx.stroke();
+  }
+  for (let mi = 0; mi < 3; mi++) {
+    const mp = (t * 0.65 + mi * 0.33) % 1;
+    ctx.fillStyle = `rgba(240, 250, 255, ${(1 - mp) * 0.42})`;
+    ctx.beginPath();
+    ctx.arc(
+      wfX + (mi - 1) * 6 * z + Math.sin(t * 1.6 + mi) * 3 * z,
+      wfBotY - mp * 12 * z,
+      (4.5 + mp * 6.5) * z,
+      0,
+      Math.PI * 2
+    );
+    ctx.fill();
+  }
+
+  // 3b. Sakura Onsen: delicate warm steam rising from the TWO real southern rocky hot-spring pools!
+  if (islandId === "sakura_onsen") {
+    const pools = [
+      { x: drawX + drawW * 0.385, y: drawY + drawH * 0.805 },
+      { x: drawX + drawW * 0.64, y: drawY + drawH * 0.795 },
+    ];
+    for (let pi = 0; pi < pools.length; pi++) {
+      const pl = pools[pi];
+      for (let si = 0; si < 3; si++) {
+        const sp = (t * 0.38 + pi * 0.45 + si * 0.33) % 1;
+        ctx.fillStyle = `rgba(255, 252, 255, ${(1 - sp) * 0.48})`;
+        ctx.beginPath();
+        ctx.arc(
+          pl.x + Math.sin(t * 1.8 + si * 2.1 + pi) * 4.5 * z,
+          pl.y - sp * 24 * z,
+          (4 + sp * 6) * z,
+          0,
+          Math.PI * 2
+        );
+        ctx.fill();
+      }
+    }
+  }
+
+  // 3c. Golden Harbor: live sweeping warm golden searchlight from the real eastern cliff lighthouse!
+  if (islandId === "golden_harbor") {
+    const lx = drawX + drawW * 0.713;
+    const ly = drawY + drawH * 0.132;
+    const sweepAng = Math.sin(t * 0.95) * 0.55;
+    const beamLen = 130 * z;
+    const bx = lx + Math.cos(sweepAng - 0.3) * beamLen;
+    const by = ly + Math.sin(sweepAng - 0.3) * beamLen * 0.35;
+    const bGrad = ctx.createLinearGradient(lx, ly, bx, by);
+    bGrad.addColorStop(0, "rgba(254, 240, 138, 0.62)");
+    bGrad.addColorStop(1, "rgba(254, 240, 138, 0)");
+    ctx.fillStyle = bGrad;
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(bx, by - 16 * z);
+    ctx.lineTo(bx, by + 16 * z);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glowing lantern halo atop the lighthouse
+    const pulse = 0.75 + 0.25 * Math.sin(t * 4);
+    ctx.fillStyle = `rgba(254, 249, 195, ${0.75 * pulse})`;
+    ctx.beginPath();
+    ctx.arc(lx, ly, 4.5 * z, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
+/**
  * Draws an organic curved island coastline (shallow turquoise reef, animated white surf foam,
  * golden/coral sandy beaches & rocky headlands) beneath the sculpted town plateau,
  * PLUS majestic layered mountains, cascading animated waterfall & flowing mountain stream behind the north ridge!
@@ -368,7 +552,8 @@ export function drawConnectedNeighborIslands(
   z: number,
   activeIsland: IslandId,
   unlockedIds: Set<IslandId>,
-  t: number
+  t: number,
+  islandImages?: Partial<Record<IslandId, HTMLImageElement>>
 ): NeighborIslandHitbox[] {
   const others = ISLAND_ORDER.filter((id) => id !== activeIsland);
   const hw = islandW / 2;
@@ -380,27 +565,32 @@ export function drawConnectedNeighborIslands(
     const dir = isLeft ? -1 : 1;
     const spec = ISLANDS[otherId];
     const isUnlocked = unlockedIds.has(otherId);
+    const miniImg = islandImages?.[otherId];
+    const hasMiniImg = Boolean(
+      miniImg && miniImg.complete && miniImg.naturalWidth > 0
+    );
 
-    // Bridge starts at our island's west/east sandy headland & arches to the neighboring island
-    const startX = ox + dir * hw * 1.1;
-    const startY = islandTopY + hh * 1.02;
-    const destX = ox + dir * (hw * 1.46 + 44 * z);
-    const destY = islandTopY + hh * 0.72;
+    // Bridge starts cleanly at our island's west/east rocky headland & arches up-bay to the neighboring island
+    // Positioned cleanly in the open ocean bays away from the far-left action rail!
+    const startX = ox + dir * hw * 1.12;
+    const startY = islandTopY + hh * 0.76;
+    const destX = ox + dir * (hw * 1.54 + 34 * z);
+    const destY = islandTopY + hh * 0.34;
 
     ctx.save();
     // 1. Arched Cross-Sea Bridge / Timber Causeway
     const midX = (startX + destX) / 2;
-    const midY = (startY + destY) / 2 - 14 * z;
+    const midY = (startY + destY) / 2 - 16 * z;
     // Bridge shadow on water
-    ctx.strokeStyle = "rgba(18, 42, 68, 0.24)";
-    ctx.lineWidth = 7 * z;
+    ctx.strokeStyle = "rgba(12, 34, 58, 0.28)";
+    ctx.lineWidth = 7.5 * z;
     ctx.beginPath();
     ctx.moveTo(startX, startY + 5 * z);
-    ctx.quadraticCurveTo(midX, midY + 12 * z, destX, destY + 5 * z);
+    ctx.quadraticCurveTo(midX, midY + 13 * z, destX, destY + 5 * z);
     ctx.stroke();
 
-    // Bridge deck (warm timber/stone if unlocked, dotted survey route if locked!)
-    ctx.strokeStyle = isUnlocked ? "#E7D3B1" : "rgba(255, 251, 242, 0.62)";
+    // Bridge deck (warm timber/stone if unlocked, dotted maritime route if locked!)
+    ctx.strokeStyle = isUnlocked ? "#E5CFB0" : "rgba(255, 251, 242, 0.65)";
     ctx.lineWidth = isUnlocked ? 6.5 * z : 3 * z;
     if (!isUnlocked) ctx.setLineDash([6 * z, 5 * z]);
     ctx.beginPath();
@@ -410,7 +600,7 @@ export function drawConnectedNeighborIslands(
     ctx.setLineDash([]);
 
     if (isUnlocked) {
-      ctx.strokeStyle = "#8C6239";
+      ctx.strokeStyle = "#7D5631";
       ctx.lineWidth = 1.4 * z;
       ctx.beginPath();
       ctx.moveTo(startX, startY - 3 * z);
@@ -418,10 +608,57 @@ export function drawConnectedNeighborIslands(
       ctx.stroke();
     }
 
-    // 2. Charming Miniature 3D Neighboring Island across the channel!
-    const bob = Math.sin(t * 1.3 + idx * 2) * 1.5 * z;
+    // 2. Real Photorealistic Miniature 3D Neighboring Island across the strait!
+    const bob = Math.sin(t * 1.2 + idx * 2) * 1.4 * z;
     const nx = destX;
     const ny = destY + bob;
+
+    if (hasMiniImg && miniImg) {
+      const miniW = 148 * z;
+      const miniH = miniW * (miniImg.naturalHeight / miniImg.naturalWidth);
+      // Soft underwater reef & foam shimmer beneath the distant real island
+      ctx.fillStyle = "rgba(10, 34, 58, 0.24)";
+      ctx.beginPath();
+      ctx.ellipse(nx, ny + miniH * 0.16, miniW * 0.5, miniH * 0.34, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.lineWidth = 1.4 * z;
+      ctx.beginPath();
+      ctx.ellipse(nx, ny + miniH * 0.16, miniW * 0.54, miniH * 0.36, 0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.save();
+      if (!isUnlocked) {
+        ctx.globalAlpha = 0.84;
+      }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(miniImg, nx - miniW * 0.5, ny - miniH * 0.52, miniW, miniH);
+      ctx.restore();
+
+      // Floating crisp borderless island signpost (clickable!)
+      const tag = isUnlocked ? `${spec.name} · 登岛` : `🔒 开拓${spec.name}`;
+      ctx.font = `900 ${Math.max(10, Math.round(11 * z))}px ui-sans-serif, system-ui, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.lineWidth = 3.4;
+      ctx.strokeStyle = "rgba(255, 251, 242, 0.94)";
+      ctx.strokeText(tag, nx, ny - miniH * 0.56);
+      ctx.fillStyle = isUnlocked ? "#0369A1" : "#7C2D12";
+      ctx.fillText(tag, nx, ny - miniH * 0.56);
+
+      ctx.restore();
+
+      hitboxes.push({
+        islandId: otherId,
+        x: nx,
+        y: ny,
+        radius: Math.max(48, 66 * z),
+        unlocked: isUnlocked,
+      });
+      return;
+    }
+
     const rx = 44 * z;
     const ry = 22 * z;
 
@@ -1164,10 +1401,39 @@ export function drawGroundTile(
   r: number,
   c: number,
   unlocked: boolean,
-  islandId: IslandId
+  islandId: IslandId,
+  hasRealisticTerrain = false,
+  showGridBoost = false
 ) {
   const even = (r + c) % 2 === 0;
   drawIsoDiamond(ctx, cx, topY, tileW, tileH);
+
+  // When the photorealistic 3D island terrain PNG is active, let the real grass, moss & earth shine through!
+  if (hasRealisticTerrain) {
+    if (!unlocked) {
+      ctx.fillStyle =
+        islandId === "sakura_onsen"
+          ? "rgba(38, 22, 34, 0.22)"
+          : islandId === "golden_harbor"
+          ? "rgba(44, 28, 14, 0.22)"
+          : "rgba(14, 30, 20, 0.22)";
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.16)";
+      ctx.lineWidth = 0.7;
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = even
+        ? "rgba(255, 254, 242, 0.045)"
+        : "rgba(20, 38, 22, 0.03)";
+      ctx.fill();
+      ctx.strokeStyle = showGridBoost
+        ? "rgba(255, 252, 225, 0.42)"
+        : "rgba(255, 255, 255, 0.15)";
+      ctx.lineWidth = showGridBoost ? 1.0 : 0.7;
+      ctx.stroke();
+    }
+    return;
+  }
 
   let fillA: string;
   let fillB: string;

@@ -21,7 +21,7 @@ import {
   drawMeadowDecor,
   drawOrganicIslandLandscape,
   drawPerimeterTree,
-  drawProcedural3DBuilding,
+  drawRealisticIslandBase,
   drawRoadTile,
   drawTownPerson,
   type NeighborIslandHitbox,
@@ -102,8 +102,9 @@ interface Petal {
   size: number;
 }
 
-const SPRITE_KINDS: Exclude<TileKind, "road" | "villa" | "onsen">[] = [
+const SPRITE_KINDS: Exclude<TileKind, "road">[] = [
   "station",
+  "villa",
   "cafe",
   "bakery",
   "ramen",
@@ -111,6 +112,7 @@ const SPRITE_KINDS: Exclude<TileKind, "road" | "villa" | "onsen">[] = [
   "park",
   "boutique",
   "cinema",
+  "onsen",
   "ferris",
   "monument",
 ];
@@ -118,7 +120,7 @@ const SPRITE_KINDS: Exclude<TileKind, "road" | "villa" | "onsen">[] = [
 // Scale factor relative to tileW so each 512x512 cobblestone base locks flush to the diamond tile
 const SPRITE_SCALE: Record<Exclude<TileKind, "road">, number> = {
   station: 1.07,
-  villa: 1.07,
+  villa: 1.08,
   cafe: 1.07,
   bakery: 1.07,
   ramen: 1.07,
@@ -126,7 +128,7 @@ const SPRITE_SCALE: Record<Exclude<TileKind, "road">, number> = {
   park: 1.07,
   boutique: 1.07,
   cinema: 1.07,
-  onsen: 1.07,
+  onsen: 1.09,
   ferris: 1.18,
   monument: 1.09,
 };
@@ -261,6 +263,7 @@ export function SunlitTownCanvas({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const spritesRef = useRef<Partial<Record<TileKind, HTMLImageElement>>>({});
   const bgImagesRef = useRef<Partial<Record<TownThemeId, HTMLImageElement>>>({});
+  const islandImagesRef = useRef<Partial<Record<IslandId, HTMLImageElement>>>({});
   const neighborHitboxesRef = useRef<NeighborIslandHitbox[]>([]);
   const hoveredRef = useRef<number | null>(null);
   const mousePosRef = useRef({ x: -999, y: -999 });
@@ -389,6 +392,16 @@ export function SunlitTownCanvas({
       bg.src = bgSources[tid];
       bg.onload = () => {
         bgImagesRef.current = { ...bgImagesRef.current, [tid]: bg };
+      };
+    });
+
+    // Preload all 3 photorealistic 3D aerial island terrain landmasses
+    const islandIds: IslandId[] = ["sunlit_main", "sakura_onsen", "golden_harbor"];
+    islandIds.forEach((iid) => {
+      const im = new Image();
+      im.src = `./town/island-base-${iid}.png`;
+      im.onload = () => {
+        islandImagesRef.current = { ...islandImagesRef.current, [iid]: im };
       };
     });
   }, []);
@@ -1046,36 +1059,7 @@ export function SunlitTownCanvas({
         ctx.stroke();
       }
 
-      if (kind === "villa" || kind === "onsen") {
-        drawProcedural3DBuilding(
-          ctx,
-          kind,
-          px,
-          py - terraceLift - popLift,
-          tileW * tierScale * popScale,
-          tileH * tierScale * popScale,
-          z * tierScale * popScale,
-          level,
-          t
-        );
-        if (alpha === 1 && level >= 2) {
-          const stars = isUpgraded3 ? "★★★" : "★★";
-          const badgeY = py - 24 * z - terraceLift - popLift;
-          ctx.font = `800 ${Math.round(9.5 * z)}px ui-sans-serif, system-ui, sans-serif`;
-          const bw = ctx.measureText(stars).width + 12 * z;
-          const bh = 15 * z;
-          ctx.fillStyle = isUpgraded3
-            ? "rgba(120, 53, 15, 0.92)"
-            : "rgba(58, 45, 34, 0.84)";
-          ctx.beginPath();
-          ctx.roundRect(px - bw / 2, badgeY - bh / 2, bw, bh, 7.5 * z);
-          ctx.fill();
-          ctx.fillStyle = "#FDE047";
-          ctx.textAlign = "center";
-          ctx.textBaseline = "middle";
-          ctx.fillText(stars, px, badgeY + 0.5);
-        }
-      } else if (sprite && sprite.complete && sprite.naturalWidth > 0) {
+      if (sprite && sprite.complete && sprite.naturalWidth > 0) {
         const size = tileW * (SPRITE_SCALE[kind] ?? 1.07) * tierScale * popScale;
         const drawX = px - size / 2;
         const drawY =
@@ -1115,19 +1099,28 @@ export function SunlitTownCanvas({
 
         // Subtle animated life & Lv.2 / Lv.3 Architectural Adornments on top of the 3D miniature!
         if (alpha === 1) {
-          // Rising warm culinary steam (richer & double-plume at Lv.2/Lv.3!)
-          if (kind === "cafe" || kind === "bakery" || kind === "ramen") {
-            const plumes = level >= 2 ? 2 : 1;
+          // Rising warm culinary / hot-spring steam (richer & double-plume at Lv.2/Lv.3!)
+          if (
+            kind === "cafe" ||
+            kind === "bakery" ||
+            kind === "ramen" ||
+            kind === "onsen"
+          ) {
+            const plumes = level >= 2 || kind === "onsen" ? 2 : 1;
             for (let pi = 0; pi < plumes; pi++) {
               const puff = (t * 0.55 + px * 0.01 + pi * 0.48) % 1;
               const stX =
                 kind === "bakery"
                   ? px + size * 0.24
+                  : kind === "onsen"
+                  ? px + size * (0.14 + pi * 0.08)
                   : kind === "ramen"
                   ? px - size * 0.07
                   : px;
               const stY =
-                kind === "bakery"
+                kind === "onsen"
+                  ? drawY + size * 0.62
+                  : kind === "bakery"
                   ? drawY + size * 0.11
                   : drawY + size * 0.09;
               ctx.fillStyle =
@@ -1395,22 +1388,24 @@ export function SunlitTownCanvas({
         ctx.fillRect(0, 0, width, height);
       }
 
-      // Subtle animated sea-breeze drifting wisps (keep clouds lightweight so 3D film clouds shine!)
-      ctx.save();
-      ctx.fillStyle =
-        curTheme === "sunset"
-          ? "rgba(255, 232, 198, 0.22)"
-          : "rgba(255, 255, 255, 0.22)";
-      for (const cl of clouds) {
-        cl.x += cl.speed;
-        if (cl.x > width + 180) cl.x = -160;
-        const r = 20 * cl.scale;
-        ctx.beginPath();
-        ctx.arc(cl.x, cl.y, r, 0, Math.PI * 2);
-        ctx.arc(cl.x + r * 0.9, cl.y - r * 0.2, r * 0.8, 0, Math.PI * 2);
-        ctx.fill();
+      // Fallback drifting clouds ONLY before the photorealistic 3D film sky backdrop loads
+      if (!(bgImg && bgImg.complete && bgImg.naturalWidth > 0)) {
+        ctx.save();
+        ctx.fillStyle =
+          curTheme === "sunset"
+            ? "rgba(255, 232, 198, 0.3)"
+            : "rgba(255, 255, 255, 0.3)";
+        for (const cl of clouds) {
+          cl.x += cl.speed;
+          if (cl.x > width + 180) cl.x = -160;
+          const r = 20 * cl.scale;
+          ctx.beginPath();
+          ctx.arc(cl.x, cl.y, r, 0, Math.PI * 2);
+          ctx.arc(cl.x + r * 0.9, cl.y - r * 0.2, r * 0.8, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
       }
-      ctx.restore();
 
       const { tileW, tileH, ox, oy, z } = getLayout();
       const rimPadW = 46 * z;
@@ -1445,11 +1440,18 @@ export function SunlitTownCanvas({
       );
       ctx.fill();
 
-      // Sculpted Organic 3D Island Landscape (curved sandy beaches, reef, surf foam, mountains, animated waterfall & flowing streams!)
+      // Photorealistic 3D Aerial Island Terrain + Connected Cross-Sea Archipelago!
       const activeIsland: IslandId = curTown.activeIsland || "sunlit_main";
       const unlockedSet = new Set<IslandId>(
         curTown.islands.filter((i) => i.unlocked).map((i) => i.id)
       );
+      const realisticIslandImg = islandImagesRef.current[activeIsland];
+      const hasRealisticTerrain = Boolean(
+        realisticIslandImg &&
+          realisticIslandImg.complete &&
+          realisticIslandImg.naturalWidth > 0
+      );
+
       neighborHitboxesRef.current = drawConnectedNeighborIslands(
         ctx,
         ox,
@@ -1459,69 +1461,85 @@ export function SunlitTownCanvas({
         z,
         activeIsland,
         unlockedSet,
-        t
-      );
-      drawOrganicIslandLandscape(
-        ctx,
-        ox,
-        islandTopY,
-        islandW,
-        islandH,
-        earthDepth,
-        z,
-        activeIsland,
-        t
-      );
-      drawIslandFoundation(
-        ctx,
-        ox,
-        islandTopY,
-        islandW,
-        islandH,
-        earthDepth,
-        z,
-        activeIsland,
-        t
+        t,
+        islandImagesRef.current
       );
 
-      // Back perimeter flora tailored to each island (drawn behind buildings)
-      const backTreeOffsets: {
-        r: number;
-        c: number;
-        v: "oak" | "cypress" | "sakura" | "bamboo" | "citrus";
-      }[] =
-        activeIsland === "sakura_onsen"
-          ? [
-              { r: -0.42, c: 1.3, v: "sakura" },
-              { r: -0.42, c: 3.1, v: "bamboo" },
-              { r: -0.42, c: 6.3, v: "sakura" },
-              { r: -0.42, c: 8.3, v: "bamboo" },
-              { r: 1.5, c: -0.42, v: "bamboo" },
-              { r: 4.3, c: -0.42, v: "sakura" },
-              { r: 7.4, c: -0.42, v: "sakura" },
-            ]
-          : activeIsland === "golden_harbor"
-          ? [
-              { r: -0.42, c: 1.4, v: "cypress" },
-              { r: -0.42, c: 3.1, v: "citrus" },
-              { r: -0.42, c: 6.4, v: "cypress" },
-              { r: -0.42, c: 8.2, v: "citrus" },
-              { r: 1.5, c: -0.42, v: "citrus" },
-              { r: 4.2, c: -0.42, v: "cypress" },
-              { r: 7.4, c: -0.42, v: "citrus" },
-            ]
-          : [
-              { r: -0.42, c: 1.4, v: "oak" },
-              { r: -0.42, c: 3.1, v: "cypress" },
-              { r: -0.42, c: 6.4, v: "sakura" },
-              { r: -0.42, c: 8.2, v: "oak" },
-              { r: 1.5, c: -0.42, v: "cypress" },
-              { r: 4.2, c: -0.42, v: "sakura" },
-              { r: 7.4, c: -0.42, v: "oak" },
-            ];
-      for (const bt of backTreeOffsets) {
-        const pt = isoToScreen(bt.r, bt.c, ox, oy, tileW, tileH);
-        drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.94, bt.v, t);
+      if (hasRealisticTerrain && realisticIslandImg) {
+        drawRealisticIslandBase(
+          ctx,
+          realisticIslandImg,
+          ox,
+          oy,
+          tileW * GRID_SIZE,
+          tileH * GRID_SIZE,
+          z,
+          activeIsland,
+          t
+        );
+      } else {
+        drawOrganicIslandLandscape(
+          ctx,
+          ox,
+          islandTopY,
+          islandW,
+          islandH,
+          earthDepth,
+          z,
+          activeIsland,
+          t
+        );
+        drawIslandFoundation(
+          ctx,
+          ox,
+          islandTopY,
+          islandW,
+          islandH,
+          earthDepth,
+          z,
+          activeIsland,
+          t
+        );
+
+        // Back perimeter flora fallback before PNG loads
+        const backTreeOffsets: {
+          r: number;
+          c: number;
+          v: "oak" | "cypress" | "sakura" | "bamboo" | "citrus";
+        }[] =
+          activeIsland === "sakura_onsen"
+            ? [
+                { r: -0.42, c: 1.3, v: "sakura" },
+                { r: -0.42, c: 3.1, v: "bamboo" },
+                { r: -0.42, c: 6.3, v: "sakura" },
+                { r: -0.42, c: 8.3, v: "bamboo" },
+                { r: 1.5, c: -0.42, v: "bamboo" },
+                { r: 4.3, c: -0.42, v: "sakura" },
+                { r: 7.4, c: -0.42, v: "sakura" },
+              ]
+            : activeIsland === "golden_harbor"
+            ? [
+                { r: -0.42, c: 1.4, v: "cypress" },
+                { r: -0.42, c: 3.1, v: "citrus" },
+                { r: -0.42, c: 6.4, v: "cypress" },
+                { r: -0.42, c: 8.2, v: "citrus" },
+                { r: 1.5, c: -0.42, v: "citrus" },
+                { r: 4.2, c: -0.42, v: "cypress" },
+                { r: 7.4, c: -0.42, v: "citrus" },
+              ]
+            : [
+                { r: -0.42, c: 1.4, v: "oak" },
+                { r: -0.42, c: 3.1, v: "cypress" },
+                { r: -0.42, c: 6.4, v: "sakura" },
+                { r: -0.42, c: 8.2, v: "oak" },
+                { r: 1.5, c: -0.42, v: "cypress" },
+                { r: 4.2, c: -0.42, v: "sakura" },
+                { r: 7.4, c: -0.42, v: "oak" },
+              ];
+        for (const bt of backTreeOffsets) {
+          const pt = isoToScreen(bt.r, bt.c, ox, oy, tileW, tileH);
+          drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.94, bt.v, t);
+        }
       }
 
       // 2. Draw all 10x10 Ground Tiles (bespoke island turf, flagstones & micro-details!)
@@ -1570,30 +1588,34 @@ export function SunlitTownCanvas({
               r,
               c,
               unlocked,
-              activeIsland
+              activeIsland,
+              hasRealisticTerrain,
+              Boolean(armed || propsRef.current.movingFromCell !== null)
             );
-            if (!unlocked) {
-              drawMeadowDecor(
-                ctx,
-                pt.x,
-                pt.y,
-                tileW,
-                tileH,
-                idx + 11,
-                false,
-                activeIsland
-              );
-            } else if (!cell?.kind) {
-              drawMeadowDecor(
-                ctx,
-                pt.x,
-                pt.y,
-                tileW,
-                tileH,
-                idx + 3,
-                true,
-                activeIsland
-              );
+            if (!hasRealisticTerrain) {
+              if (!unlocked) {
+                drawMeadowDecor(
+                  ctx,
+                  pt.x,
+                  pt.y,
+                  tileW,
+                  tileH,
+                  idx + 11,
+                  false,
+                  activeIsland
+                );
+              } else if (!cell?.kind) {
+                drawMeadowDecor(
+                  ctx,
+                  pt.x,
+                  pt.y,
+                  tileW,
+                  tileH,
+                  idx + 3,
+                  true,
+                  activeIsland
+                );
+              }
             }
           }
 
@@ -2065,48 +2087,49 @@ export function SunlitTownCanvas({
         }
       }
 
-      // Front perimeter flora tailored to each island
-      const frontTrees: {
-        r: number;
-        c: number;
-        v: "oak" | "cypress" | "sakura" | "bamboo" | "citrus";
-      }[] =
-        activeIsland === "sakura_onsen"
-          ? [
-              { r: 9.52, c: 2.3, v: "sakura" },
-              { r: 9.52, c: 6.7, v: "bamboo" },
-              { r: 2.5, c: 9.52, v: "sakura" },
-              { r: 6.8, c: 9.52, v: "sakura" },
-            ]
-          : activeIsland === "golden_harbor"
-          ? [
-              { r: 9.52, c: 2.3, v: "citrus" },
-              { r: 9.52, c: 6.7, v: "cypress" },
-              { r: 2.5, c: 9.52, v: "cypress" },
-              { r: 6.8, c: 9.52, v: "citrus" },
-            ]
-          : [
-              { r: 9.52, c: 2.3, v: "sakura" },
-              { r: 9.52, c: 6.7, v: "cypress" },
-              { r: 2.5, c: 9.52, v: "oak" },
-              { r: 6.8, c: 9.52, v: "sakura" },
-            ];
-      for (const ft of frontTrees) {
-        const pt = isoToScreen(ft.r, ft.c, ox, oy, tileW, tileH);
-        drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.96, ft.v, t);
-      }
+      // Front perimeter flora & rim landmarks fallback ONLY when photorealistic terrain PNG is not yet loaded
+      if (!hasRealisticTerrain) {
+        const frontTrees: {
+          r: number;
+          c: number;
+          v: "oak" | "cypress" | "sakura" | "bamboo" | "citrus";
+        }[] =
+          activeIsland === "sakura_onsen"
+            ? [
+                { r: 9.52, c: 2.3, v: "sakura" },
+                { r: 9.52, c: 6.7, v: "bamboo" },
+                { r: 2.5, c: 9.52, v: "sakura" },
+                { r: 6.8, c: 9.52, v: "sakura" },
+              ]
+            : activeIsland === "golden_harbor"
+            ? [
+                { r: 9.52, c: 2.3, v: "citrus" },
+                { r: 9.52, c: 6.7, v: "cypress" },
+                { r: 2.5, c: 9.52, v: "cypress" },
+                { r: 6.8, c: 9.52, v: "citrus" },
+              ]
+            : [
+                { r: 9.52, c: 2.3, v: "sakura" },
+                { r: 9.52, c: 6.7, v: "cypress" },
+                { r: 2.5, c: 9.52, v: "oak" },
+                { r: 6.8, c: 9.52, v: "sakura" },
+              ];
+        for (const ft of frontTrees) {
+          const pt = isoToScreen(ft.r, ft.c, ox, oy, tileW, tileH);
+          drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.96, ft.v, t);
+        }
 
-      // Signature foreground island landmarks (steaming onsen pools + torii gate, harbor pier + sailboat!)
-      drawIslandRimLandmarks(
-        ctx,
-        ox,
-        islandTopY,
-        islandW,
-        islandH,
-        z,
-        activeIsland,
-        t
-      );
+        drawIslandRimLandmarks(
+          ctx,
+          ox,
+          islandTopY,
+          islandW,
+          islandH,
+          z,
+          activeIsland,
+          t
+        );
+      }
 
       // 5. Crisp Floating Tooltips & Compact Status Pips (never obstructing 3D rooftops)
       for (const tip of deferredTooltips) {
