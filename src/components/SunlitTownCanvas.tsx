@@ -3,16 +3,19 @@
 import React, { useEffect, useRef } from "react";
 import {
   GRID_SIZE,
-  ISLANDS,
   isCellUnlocked,
   LAND_TIERS,
   TILES,
   TOWN_THEMES,
+  type IslandId,
   type TileKind,
   type TownThemeId,
 } from "@/lib/game-config";
 import {
   drawBuildingFallbackPlinth,
+  drawGroundTile,
+  drawIslandFoundation,
+  drawIslandRimLandmarks,
   drawIsoDiamond,
   drawMeadowDecor,
   drawPerimeterTree,
@@ -259,6 +262,7 @@ export function SunlitTownCanvas({
   const walkersRef = useRef<Pedestrian[]>([]);
   const collectiblesRef = useRef<MapCollectible[]>([]);
   const collectibleSeqRef = useRef(1);
+  const balloonSpawnedDayRef = useRef<number>(0);
   const hypeFramesRef = useRef(0);
   const lastRushTickRef = useRef(rushWaveTick);
   const coinsRef = useRef<FloatingCoin[]>([]);
@@ -312,6 +316,20 @@ export function SunlitTownCanvas({
       showShopHud,
     };
   });
+
+  // Load last daily gift-balloon day from localStorage so balloons strictly spawn once per game day
+  useEffect(() => {
+    try {
+      const saved = Number(
+        localStorage.getItem(`sunlit_balloon_day_v1::${town.id}`) || 0
+      );
+      if (Number.isFinite(saved) && saved > 0) {
+        balloonSpawnedDayRef.current = saved;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, [town.id]);
 
   // Reset pedestrians when switching to a different island so they spawn on its roads
   useEffect(() => {
@@ -1374,70 +1392,61 @@ export function SunlitTownCanvas({
       );
       ctx.fill();
 
-      // Stratified terracotta & sandstone cliff sides (unique per island!)
-      const islandSpec = ISLANDS[curTown.activeIsland || "sunlit_main"] || ISLANDS.sunlit_main;
-      const drawCliff = (side: "left" | "right") => {
-        const edgeX = side === "left" ? ox - islandW / 2 : ox + islandW / 2;
-        const edgeY = islandTopY + islandH / 2;
-        const botY = islandTopY + islandH;
+      // Sculpted 3D Diorama Island Foundation (bespoke cliffs, arches, railings, onsen pools & harbor lights!)
+      const activeIsland: IslandId = curTown.activeIsland || "sunlit_main";
+      drawIslandFoundation(
+        ctx,
+        ox,
+        islandTopY,
+        islandW,
+        islandH,
+        earthDepth,
+        z,
+        activeIsland,
+        t
+      );
 
-        // Upper topsoil grass overhang lip
-        ctx.beginPath();
-        ctx.moveTo(edgeX, edgeY);
-        ctx.lineTo(ox, botY);
-        ctx.lineTo(ox, botY + 7 * z);
-        ctx.lineTo(edgeX, edgeY + 7 * z);
-        ctx.closePath();
-        ctx.fillStyle = side === "left" ? "#5CA255" : "#4A8B46";
-        ctx.fill();
-
-        // Warm island rock strata
-        ctx.beginPath();
-        ctx.moveTo(edgeX, edgeY + 7 * z);
-        ctx.lineTo(ox, botY + 7 * z);
-        ctx.lineTo(ox, botY + earthDepth);
-        ctx.lineTo(edgeX, edgeY + earthDepth);
-        ctx.closePath();
-        ctx.fillStyle = side === "left" ? islandSpec.cliffLeft : islandSpec.cliffRight;
-        ctx.fill();
-
-        // Subtle darker lower bedrock band
-        ctx.beginPath();
-        ctx.moveTo(edgeX, edgeY + earthDepth * 0.65);
-        ctx.lineTo(ox, botY + earthDepth * 0.65);
-        ctx.lineTo(ox, botY + earthDepth);
-        ctx.lineTo(edgeX, edgeY + earthDepth);
-        ctx.closePath();
-        ctx.fillStyle = side === "left" ? "#A67C56" : "#876242";
-        ctx.fill();
-      };
-      drawCliff("left");
-      drawCliff("right");
-
-      // Lush meadow island rim deck
-      drawIsoDiamond(ctx, ox, islandTopY, islandW, islandH);
-      ctx.fillStyle = "#6FB667";
-      ctx.fill();
-      ctx.strokeStyle = "#528E4C";
-      ctx.lineWidth = 1.6;
-      ctx.stroke();
-
-      // Back perimeter trees (north-west & north-east edges, drawn behind buildings)
-      const backTreeOffsets: { r: number; c: number; v: "oak" | "cypress" | "sakura" }[] = [
-        { r: -0.42, c: 1.4, v: "oak" },
-        { r: -0.42, c: 3.1, v: "cypress" },
-        { r: -0.42, c: 6.4, v: "sakura" },
-        { r: -0.42, c: 8.2, v: "oak" },
-        { r: 1.5, c: -0.42, v: "cypress" },
-        { r: 4.2, c: -0.42, v: "sakura" },
-        { r: 7.4, c: -0.42, v: "oak" },
-      ];
+      // Back perimeter flora tailored to each island (drawn behind buildings)
+      const backTreeOffsets: {
+        r: number;
+        c: number;
+        v: "oak" | "cypress" | "sakura" | "bamboo" | "citrus";
+      }[] =
+        activeIsland === "sakura_onsen"
+          ? [
+              { r: -0.42, c: 1.3, v: "sakura" },
+              { r: -0.42, c: 3.1, v: "bamboo" },
+              { r: -0.42, c: 6.3, v: "sakura" },
+              { r: -0.42, c: 8.3, v: "bamboo" },
+              { r: 1.5, c: -0.42, v: "bamboo" },
+              { r: 4.3, c: -0.42, v: "sakura" },
+              { r: 7.4, c: -0.42, v: "sakura" },
+            ]
+          : activeIsland === "golden_harbor"
+          ? [
+              { r: -0.42, c: 1.4, v: "cypress" },
+              { r: -0.42, c: 3.1, v: "citrus" },
+              { r: -0.42, c: 6.4, v: "cypress" },
+              { r: -0.42, c: 8.2, v: "citrus" },
+              { r: 1.5, c: -0.42, v: "citrus" },
+              { r: 4.2, c: -0.42, v: "cypress" },
+              { r: 7.4, c: -0.42, v: "citrus" },
+            ]
+          : [
+              { r: -0.42, c: 1.4, v: "oak" },
+              { r: -0.42, c: 3.1, v: "cypress" },
+              { r: -0.42, c: 6.4, v: "sakura" },
+              { r: -0.42, c: 8.2, v: "oak" },
+              { r: 1.5, c: -0.42, v: "cypress" },
+              { r: 4.2, c: -0.42, v: "sakura" },
+              { r: 7.4, c: -0.42, v: "oak" },
+            ];
       for (const bt of backTreeOffsets) {
         const pt = isoToScreen(bt.r, bt.c, ox, oy, tileW, tileH);
-        drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.92, bt.v, t);
+        drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.94, bt.v, t);
       }
 
-      // 2. Draw all 10x10 Ground Tiles
+      // 2. Draw all 10x10 Ground Tiles (bespoke island turf, flagstones & micro-details!)
       const hovered = hoveredRef.current;
       const roadSet = new Set(curTown.analysis.roadNetworkIndices);
 
@@ -1459,31 +1468,54 @@ export function SunlitTownCanvas({
               const k = curTown.grid[rr * GRID_SIZE + cc]?.kind;
               return k === "road" || k === "station";
             };
-            drawRoadTile(ctx, pt.x, pt.y, tileW, tileH, {
-              n: isWalkable(r - 1, c),
-              s: isWalkable(r + 1, c),
-              e: isWalkable(r, c + 1),
-              w: isWalkable(r, c - 1),
-            });
+            drawRoadTile(
+              ctx,
+              pt.x,
+              pt.y,
+              tileW,
+              tileH,
+              {
+                n: isWalkable(r - 1, c),
+                s: isWalkable(r + 1, c),
+                e: isWalkable(r, c + 1),
+                w: isWalkable(r, c - 1),
+              },
+              activeIsland
+            );
           } else {
-            drawIsoDiamond(ctx, pt.x, pt.y, tileW, tileH);
+            drawGroundTile(
+              ctx,
+              pt.x,
+              pt.y,
+              tileW,
+              tileH,
+              r,
+              c,
+              unlocked,
+              activeIsland
+            );
             if (!unlocked) {
-              ctx.fillStyle = (r + c) % 2 === 0 ? "#9CC092" : "#92B788";
-              ctx.fill();
-              ctx.strokeStyle = "rgba(70, 102, 65, 0.16)";
-              ctx.lineWidth = 0.7;
-              ctx.stroke();
-              drawMeadowDecor(ctx, pt.x, pt.y, tileW, tileH, idx + 11, false);
-            } else {
-              ctx.fillStyle =
-                (r + c) % 2 === 0 ? palette.grassA : palette.grassB;
-              ctx.fill();
-              ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
-              ctx.lineWidth = 0.75;
-              ctx.stroke();
-              if (!cell?.kind) {
-                drawMeadowDecor(ctx, pt.x, pt.y, tileW, tileH, idx + 3, true);
-              }
+              drawMeadowDecor(
+                ctx,
+                pt.x,
+                pt.y,
+                tileW,
+                tileH,
+                idx + 11,
+                false,
+                activeIsland
+              );
+            } else if (!cell?.kind) {
+              drawMeadowDecor(
+                ctx,
+                pt.x,
+                pt.y,
+                tileW,
+                tileH,
+                idx + 3,
+                true,
+                activeIsland
+              );
             }
           }
 
@@ -1955,17 +1987,48 @@ export function SunlitTownCanvas({
         }
       }
 
-      // Front perimeter trees framing the sunlit cliff rim
-      const frontTrees: { r: number; c: number; v: "oak" | "cypress" | "sakura" }[] = [
-        { r: 9.52, c: 2.3, v: "sakura" },
-        { r: 9.52, c: 6.7, v: "cypress" },
-        { r: 2.5, c: 9.52, v: "oak" },
-        { r: 6.8, c: 9.52, v: "sakura" },
-      ];
+      // Front perimeter flora tailored to each island
+      const frontTrees: {
+        r: number;
+        c: number;
+        v: "oak" | "cypress" | "sakura" | "bamboo" | "citrus";
+      }[] =
+        activeIsland === "sakura_onsen"
+          ? [
+              { r: 9.52, c: 2.3, v: "sakura" },
+              { r: 9.52, c: 6.7, v: "bamboo" },
+              { r: 2.5, c: 9.52, v: "sakura" },
+              { r: 6.8, c: 9.52, v: "sakura" },
+            ]
+          : activeIsland === "golden_harbor"
+          ? [
+              { r: 9.52, c: 2.3, v: "citrus" },
+              { r: 9.52, c: 6.7, v: "cypress" },
+              { r: 2.5, c: 9.52, v: "cypress" },
+              { r: 6.8, c: 9.52, v: "citrus" },
+            ]
+          : [
+              { r: 9.52, c: 2.3, v: "sakura" },
+              { r: 9.52, c: 6.7, v: "cypress" },
+              { r: 2.5, c: 9.52, v: "oak" },
+              { r: 6.8, c: 9.52, v: "sakura" },
+            ];
       for (const ft of frontTrees) {
         const pt = isoToScreen(ft.r, ft.c, ox, oy, tileW, tileH);
-        drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.94, ft.v, t);
+        drawPerimeterTree(ctx, pt.x, pt.y + tileH * 0.5, z * 0.96, ft.v, t);
       }
+
+      // Signature foreground island landmarks (steaming onsen pools + torii gate, harbor pier + sailboat!)
+      drawIslandRimLandmarks(
+        ctx,
+        ox,
+        islandTopY,
+        islandW,
+        islandH,
+        z,
+        activeIsland,
+        t
+      );
 
       // 5. Crisp Floating Tooltips & Compact Status Pips (never obstructing 3D rooftops)
       for (const tip of deferredTooltips) {
@@ -2060,29 +2123,53 @@ export function SunlitTownCanvas({
         }
       }
 
-      // 6b. Interactive Sky Hot-Air Balloons & Sea Drift Bottles!
+      // 6b. Interactive Sky Hot-Air Balloon (STRICTLY ONCE PER GAME DAY!) & Gentle Sea Drift Bottles
+      const hasBalloonNow = collectiblesRef.current.some((c) => c.kind === "balloon");
+      const hasBottleNow = collectiblesRef.current.some((c) => c.kind === "bottle");
+
       if (
         speedMult > 0 &&
-        collectiblesRef.current.length < 2 &&
-        Math.random() < (collectiblesRef.current.length === 0 ? 0.0085 : 0.0022)
+        !hasBalloonNow &&
+        curTown.day > balloonSpawnedDayRef.current &&
+        Math.random() < 0.012
       ) {
-        const spawnBalloon = Math.random() < 0.55;
+        balloonSpawnedDayRef.current = curTown.day;
+        try {
+          localStorage.setItem(
+            `sunlit_balloon_day_v1::${curTown.id}`,
+            String(curTown.day)
+          );
+        } catch {
+          // ignore
+        }
         const fromLeft = Math.random() < 0.5;
         collectibleSeqRef.current += 1;
         collectiblesRef.current.push({
           id: collectibleSeqRef.current,
-          kind: spawnBalloon ? "balloon" : "bottle",
+          kind: "balloon",
           x: fromLeft ? -36 : width + 36,
-          y: spawnBalloon
-            ? height * (0.17 + Math.random() * 0.14)
-            : height * (0.76 + Math.random() * 0.11),
-          vx: (fromLeft ? 1 : -1) * (spawnBalloon ? 0.55 : 0.35),
+          y: height * (0.18 + Math.random() * 0.12),
+          vx: (fromLeft ? 1 : -1) * 0.42,
           bobPhase: Math.random() * Math.PI * 2,
-          color: spawnBalloon
-            ? ["#EF4444", "#F59E0B", "#EC4899", "#0EA5E9"][
-                collectibleSeqRef.current % 4
-              ]
-            : "#38BDF8",
+          color: ["#EF4444", "#F59E0B", "#EC4899", "#0EA5E9"][
+            curTown.day % 4
+          ],
+        });
+      } else if (
+        speedMult > 0 &&
+        !hasBottleNow &&
+        Math.random() < 0.0022
+      ) {
+        const fromLeft = Math.random() < 0.5;
+        collectibleSeqRef.current += 1;
+        collectiblesRef.current.push({
+          id: collectibleSeqRef.current,
+          kind: "bottle",
+          x: fromLeft ? -36 : width + 36,
+          y: height * (0.77 + Math.random() * 0.1),
+          vx: (fromLeft ? 1 : -1) * 0.3,
+          bobPhase: Math.random() * Math.PI * 2,
+          color: "#38BDF8",
         });
       }
 
