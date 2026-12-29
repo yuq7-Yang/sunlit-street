@@ -8,8 +8,9 @@ import {
   BellRing,
   Building2,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
-  Compass,
   Eye,
   EyeOff,
   FastForward,
@@ -20,6 +21,7 @@ import {
   Play,
   Plus,
   ScrollText,
+  Ship,
   Sparkles,
   Star,
   Store,
@@ -38,6 +40,9 @@ import {
   BUILDABLE_KINDS,
   getBuildingStageName,
   getDemolishRefund,
+  getIslandBuildingTrait,
+  ISLAND_CLEAR_REQUIREMENTS,
+  ISLANDS,
   LAND_TIERS,
   LEVEL_VISUAL_PREVIEW,
   MILESTONES,
@@ -45,7 +50,7 @@ import {
   TILES,
   WEATHERS,
   ZONE_TABS,
-  type IslandId,
+  type FishingGroundId,
   type PricingTier,
   type TileKind,
   type ZoneCategory,
@@ -61,7 +66,7 @@ import { TownStorePanel } from "./TownStoreModal";
 import { AccountModal } from "./AccountModal";
 import { TownGuideTour } from "./TownGuideTour";
 import { ShopOverviewModal } from "./ShopOverviewModal";
-import { IslandHubModal } from "./IslandHubModal";
+import { FishingModal } from "./FishingModal";
 import { sfx } from "@/lib/sfx";
 
 type OverlayDrawer =
@@ -71,7 +76,7 @@ type OverlayDrawer =
   | "expand"
   | "account"
   | "shops"
-  | "islands";
+  | "fishing";
 
 export function GameWorkspace({
   snapshot,
@@ -110,11 +115,19 @@ export function GameWorkspace({
   const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
   const [topCollapsed, setTopCollapsed] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [leftCollapsed, setLeftCollapsed] = useState<boolean>(false);
   const [dockZone, setDockZone] = useState<"全部" | ZoneCategory>("全部");
   const [showShopHud, setShowShopHud] = useState<boolean>(true);
   const [rushWaveTick, setRushWaveTick] = useState<number>(0);
   const [bellCooldown, setBellCooldown] = useState<number>(0);
+  const [fishingNow, setFishingNow] = useState<number>(() => Date.now());
   const fxCounterRef = useRef(1);
+
+  useEffect(() => {
+    if (!town.fishing?.activeVoyage) return;
+    const timer = window.setInterval(() => setFishingNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [town.fishing?.activeVoyage]);
 
   const tutorialStorageKey = `sunlit_tutorial_done_v1::${user.id}`;
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
@@ -351,6 +364,24 @@ export function GameWorkspace({
             type: "ok",
             text: `送花点赞成功！收到邻街互访礼 +¥${data.result?.rewardCash || 150}、口碑 +1`,
           });
+        } else if (payload.action === "dispatch_fishing") {
+          sfx.cycle();
+          setToast({
+            type: "ok",
+            text: `渔船已启航前往「${data.result?.groundName || "目标渔场"}」，归港即可起网收鱼！`,
+          });
+        } else if (payload.action === "claim_fishing" && data.result?.haul) {
+          sfx.coin();
+          setToast({
+            type: "ok",
+            text: `起网大丰收！售得 +¥${data.result.haul.totalValue}，全岛餐饮激活「鲜鱼直供 +15%」`,
+          });
+        } else if (payload.action === "upgrade_fishing_boat") {
+          sfx.build();
+          setToast({
+            type: "ok",
+            text: `船坞升级成功！渔船升至 Lv.${data.result?.boatLevel}「${data.result?.boatName}」`,
+          });
         } else if (payload.action === "expand_land") {
           sfx.cycle();
           setToast({
@@ -501,12 +532,29 @@ export function GameWorkspace({
         }}
         onShopSale={handleShopSale}
         onInteractEntity={handleInteractEntity}
-        onSelectNeighborIsland={(islandId, unlocked) => {
+        onOpenFishing={() => {
+          sfx.click();
+          setDrawer("fishing");
+        }}
+        onSelectNeighborIsland={(islandId, unlocked, canUnlock) => {
           sfx.cycle();
           if (unlocked) {
-            dispatchAction({ action: "switch_island", islandId });
+            if (islandId !== town.activeIsland) {
+              dispatchAction({ action: "switch_island", islandId });
+            }
+          } else if (canUnlock) {
+            dispatchAction({
+              action: "unlock_island",
+              islandId,
+              useCredits: false,
+            });
           } else {
-            setDrawer("islands");
+            const targetSummary = town.islands.find((i) => i.id === islandId);
+            const prevName = targetSummary?.prereqIslandName || "上一座岛屿";
+            setToast({
+              type: "err",
+              text: `「${ISLANDS[islandId].name}」待开辟：请先打通「${prevName}」（扩建满 10×10 且建成 ≥ ${ISLAND_CLEAR_REQUIREMENTS.minBuildings} 座建筑）！`,
+            });
           }
         }}
         onRequestExpand={() => {
@@ -517,6 +565,7 @@ export function GameWorkspace({
         onMapInteract={() => {
           setTopCollapsed(true);
           setDockCollapsed(true);
+          setLeftCollapsed(true);
         }}
         showShopHud={showShopHud}
       />
@@ -836,95 +885,153 @@ export function GameWorkspace({
         onClose={closeTutorial}
       />
 
-      {/* LEFT-EDGE BORDERLESS FLOATING ICON + TEXT SIDEBAR */}
-      <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-3">
-        <button
-          onClick={() => {
-            sfx.click();
-            setDrawer("islands");
-          }}
-          className="group flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#0369A1] transition hover:scale-110 active:scale-95"
-        >
-          <Compass className="h-5 w-5 text-[#0284C7] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            群岛 {town.islands.filter((i) => i.unlocked).length}/3
-          </span>
-        </button>
+      {/* LEFT-EDGE COLLAPSIBLE BORDERLESS FLOATING ICON + TEXT SIDEBAR */}
+      {(() => {
+        const voy = town.fishing?.activeVoyage;
+        const fishReady = Boolean(voy && fishingNow >= voy.endsAt);
+        const fishRemain = voy
+          ? Math.max(0, Math.ceil((voy.endsAt - fishingNow) / 1000))
+          : 0;
+        return (
+          <aside className="fixed left-3 top-1/2 z-20 flex -translate-y-1/2 flex-col items-start gap-2.5">
+            {!leftCollapsed ? (
+              <>
+                <button
+                  onClick={() => {
+                    sfx.click();
+                    setDrawer("fishing");
+                  }}
+                  title="出海捕鱼业务：派渔船远海捕捞变现，并为全岛餐饮提供鲜鱼加成"
+                  className={`relative flex flex-col items-center gap-0.5 px-1.5 py-1 transition hover:scale-110 active:scale-95 ${
+                    fishReady ? "text-[#B45309]" : "text-[#0369A1]"
+                  }`}
+                >
+                  {fishReady && (
+                    <span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 animate-ping rounded-full bg-amber-400" />
+                  )}
+                  <Ship
+                    className={`h-5 w-5 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${
+                      fishReady ? "text-amber-500" : "text-[#0284C7]"
+                    }`}
+                  />
+                  <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    {fishReady
+                      ? "收鱼!"
+                      : voy
+                      ? `捕鱼${fishRemain}s`
+                      : "出海捕鱼"}
+                  </span>
+                </button>
 
-        <button
-          disabled={bellCooldown > 0}
-          onClick={handleRingBell}
-          title="摇响招财铃，召唤一波游客热购！"
-          className={`flex flex-col items-center gap-0.5 px-1.5 py-1 transition ${
-            bellCooldown > 0
-              ? "text-[#7D6D5E] opacity-75"
-              : "text-[#B45309] hover:scale-110 active:scale-95"
-          }`}
-        >
-          <BellRing
-            className={`h-5 w-5 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${
-              bellCooldown > 0 ? "text-[#9C8D7E]" : "text-amber-600"
-            }`}
-          />
-          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            {bellCooldown > 0 ? `${bellCooldown}s` : "摇铃"}
-          </span>
-        </button>
+                <button
+                  disabled={bellCooldown > 0}
+                  onClick={handleRingBell}
+                  title="摇响招财铃，召唤一波游客热购！"
+                  className={`flex flex-col items-center gap-0.5 px-1.5 py-1 transition ${
+                    bellCooldown > 0
+                      ? "text-[#7D6D5E] opacity-75"
+                      : "text-[#B45309] hover:scale-110 active:scale-95"
+                  }`}
+                >
+                  <BellRing
+                    className={`h-5 w-5 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${
+                      bellCooldown > 0 ? "text-[#9C8D7E]" : "text-amber-600"
+                    }`}
+                  />
+                  <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    {bellCooldown > 0 ? `${bellCooldown}s` : "摇铃"}
+                  </span>
+                </button>
 
-        <button
-          onClick={() => {
-            sfx.click();
-            setDrawer("shops");
-          }}
-          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
-        >
-          <Building2 className="h-5 w-5 text-[#2563EB] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            店铺账
-          </span>
-        </button>
+                <button
+                  onClick={() => {
+                    sfx.click();
+                    setDrawer("shops");
+                  }}
+                  className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
+                >
+                  <Building2 className="h-5 w-5 text-[#2563EB] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                  <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    店铺账
+                  </span>
+                </button>
 
-        <button
-          onClick={() => {
-            sfx.click();
-            setDrawer("store");
-          }}
-          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
-        >
-          <Store className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            庆典店
-          </span>
-        </button>
+                <button
+                  onClick={() => {
+                    sfx.click();
+                    setDrawer("store");
+                  }}
+                  className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
+                >
+                  <Store className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                  <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    庆典店
+                  </span>
+                </button>
 
-        {nextLandTier && (
-          <button
-            onClick={() => {
-              sfx.click();
-              setDrawer("expand");
-            }}
-            className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#166534] transition hover:scale-110 active:scale-95"
-          >
-            <Plus className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-            <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-              扩地块
-            </span>
-          </button>
-        )}
+                {nextLandTier && (
+                  <button
+                    onClick={() => {
+                      sfx.click();
+                      setDrawer("expand");
+                    }}
+                    className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#166534] transition hover:scale-110 active:scale-95"
+                  >
+                    <Plus className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                    <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                      扩地块
+                    </span>
+                  </button>
+                )}
 
-        <button
-          onClick={() => {
-            sfx.click();
-            setDrawer("leaderboard");
-          }}
-          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
-        >
-          <Award className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            名街榜
-          </span>
-        </button>
-      </aside>
+                <button
+                  onClick={() => {
+                    sfx.click();
+                    setDrawer("leaderboard");
+                  }}
+                  className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
+                >
+                  <Award className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                  <span className="text-[11px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    名街榜
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setLeftCollapsed(true);
+                  }}
+                  title="收起左侧功能栏"
+                  className="mt-1 flex items-center gap-0.5 px-1 py-0.5 text-[10.5px] font-black text-[#5B4D40] [text-shadow:0_1px_4px_rgba(255,255,255,0.96)] transition hover:scale-105"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  收起
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setLeftCollapsed(false);
+                }}
+                title="展开左侧功能栏"
+                className="relative flex flex-col items-center gap-0.5 px-1 py-1 text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.98)] transition hover:scale-110"
+              >
+                {fishReady && (
+                  <span className="absolute right-0 top-0 h-2.5 w-2.5 animate-ping rounded-full bg-amber-400" />
+                )}
+                <ChevronRight className="h-5 w-5 text-[#0369A1] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                <span className="text-[10.5px] font-black">
+                  {fishReady ? "收鱼" : "业务"}
+                </span>
+              </button>
+            )}
+          </aside>
+        );
+      })()}
 
       {/* DAILY LEDGER PAPER RECEIPT (AFTER SETTLING A DAY) */}
       {dayReceipt && !inspectedCell?.kind && (
@@ -1050,11 +1157,14 @@ export function GameWorkspace({
               <div>
                 <div className="flex items-center gap-1.5">
                   <span className="text-sm font-black text-[#3A2D22]">
-                    {getBuildingStageName(inspectedDef.kind, inspectedCell.level)}
+                    {getIslandBuildingTrait(town.activeIsland, inspectedDef.kind).localName}
                   </span>
                   <span className="rounded bg-[#F6E4BA] px-1.5 py-0.5 font-mono text-[10px] font-bold text-[#7C5012]">
                     Lv.{inspectedCell.level}
                   </span>
+                </div>
+                <div className="mt-0.5 text-[10.5px] font-semibold text-[#0369A1]">
+                  本岛特色：{getIslandBuildingTrait(town.activeIsland, inspectedDef.kind).specialty}
                 </div>
                 {inspectedDef.maxLevel > 1 && (
                   <div className="mt-1 flex items-center gap-1">
@@ -1305,26 +1415,29 @@ export function GameWorkspace({
 
       {/* BOTTOM-CENTER COLLAPSIBLE 3D BUILDING DOCK */}
       <div className="pointer-events-none fixed inset-x-0 bottom-3 z-20 flex flex-col items-center gap-1.5 px-3">
-        {!dockCollapsed && hoveredDock && (
-          <div className="rounded-xl border border-[#8E7559]/60 bg-[#FFFBF2]/95 px-4 py-1.5 text-center shadow-md backdrop-blur-md">
-            <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#3A2D22]">
-              <span>{TILES[hoveredDock].name}</span>
-              <span className="font-mono text-[#2A7B4F]">
-                {TILES[hoveredDock].buildCost > 0
-                  ? `¥${TILES[hoveredDock].buildCost}`
-                  : "免费"}
-              </span>
-              {TILES[hoveredDock].dailyRent > 0 && (
-                <span className="font-mono text-[11px] font-medium text-[#B8453B]">
-                  日租 ¥{TILES[hoveredDock].dailyRent}
+        {!dockCollapsed && hoveredDock && (() => {
+          const trait = getIslandBuildingTrait(town.activeIsland, hoveredDock);
+          return (
+            <div className="rounded-xl border border-[#8E7559]/60 bg-[#FFFBF2]/95 px-4 py-1.5 text-center shadow-md backdrop-blur-md">
+              <div className="flex items-center justify-center gap-2 text-xs font-bold text-[#3A2D22]">
+                <span>{trait.localName}</span>
+                <span className="font-mono text-[#2A7B4F]">
+                  {TILES[hoveredDock].buildCost > 0
+                    ? `¥${TILES[hoveredDock].buildCost}`
+                    : "免费"}
                 </span>
-              )}
+                {trait.bonusPct > 0 && (
+                  <span className="rounded bg-sky-100 px-1.5 py-0.5 text-[10px] font-extrabold text-sky-800">
+                    {trait.bonusTag}
+                  </span>
+                )}
+              </div>
+              <p className="mt-0.5 text-[11px] text-[#5B4D40]">
+                {trait.specialty} · {TILES[hoveredDock].comboHint}
+              </p>
             </div>
-            <p className="mt-0.5 text-[11px] text-[#6E5E4F]">
-              {TILES[hoveredDock].comboHint}
-            </p>
-          </div>
-        )}
+          );
+        })()}
 
         {!dockCollapsed ? (
           <div className="flex max-w-full flex-col items-center">
@@ -1362,6 +1475,7 @@ export function GameWorkspace({
             <div className="pointer-events-auto flex max-w-full items-center gap-2 overflow-x-auto rounded-2xl bg-[#FFFBF2]/68 px-3 py-1.5 shadow-[0_10px_28px_rgba(24,20,16,0.14)] backdrop-blur-md">
               {dockKinds.map((kind) => {
                 const def = TILES[kind];
+                const trait = getIslandBuildingTrait(town.activeIsland, kind);
                 const isArmed = armedKind === kind;
                 const affordable = town.cash >= def.buildCost;
                 return (
@@ -1385,7 +1499,7 @@ export function GameWorkspace({
                   >
                     <TownThumbIcon kind={kind} size={50} />
                     <span className="mt-0.5 truncate text-[11px] font-black text-[#2D2218]">
-                      {def.shortName}
+                      {trait.shortName}
                     </span>
                     <span
                       className={`font-mono text-[10px] font-extrabold ${
@@ -1662,19 +1776,16 @@ export function GameWorkspace({
         </div>
       )}
 
-      {drawer === "islands" && (
-        <IslandHubModal
+      {drawer === "fishing" && (
+        <FishingModal
           town={town}
-          festivalTokens={user.credits}
           busy={busy}
-          onSwitchIsland={(islandId: IslandId) =>
-            dispatchAction({ action: "switch_island", islandId })
+          onDispatch={(groundId: FishingGroundId) =>
+            dispatchAction({ action: "dispatch_fishing", groundId })
           }
-          onUnlockIsland={(islandId: IslandId, useCredits: boolean) =>
-            dispatchAction({ action: "unlock_island", islandId, useCredits })
-          }
-          onUpdateProfile={(name: string, motto: string) =>
-            dispatchAction({ action: "update_town_profile", name, motto })
+          onClaim={() => dispatchAction({ action: "claim_fishing" })}
+          onUpgradeBoat={() =>
+            dispatchAction({ action: "upgrade_fishing_boat" })
           }
           onClose={() => setDrawer(null)}
         />

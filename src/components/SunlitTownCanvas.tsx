@@ -2,7 +2,11 @@
 
 import React, { useEffect, useRef } from "react";
 import {
+  FISHING_GROUNDS,
   GRID_SIZE,
+  ISLAND_CLEAR_REQUIREMENTS,
+  ISLAND_ORDER,
+  ISLANDS,
   isCellUnlocked,
   LAND_TIERS,
   TILES,
@@ -13,17 +17,20 @@ import {
 } from "@/lib/game-config";
 import {
   drawBuildingFallbackPlinth,
-  drawConnectedNeighborIslands,
+  drawFishingBoat,
+  drawGrandCrossSeaBridge,
   drawGroundTile,
   drawIslandFoundation,
   drawIslandRimLandmarks,
   drawIsoDiamond,
+  drawLockedIslandOverlay,
   drawMeadowDecor,
   drawOrganicIslandLandscape,
   drawPerimeterTree,
   drawRealisticIslandBase,
   drawRoadTile,
   drawTownPerson,
+  type FishingBoatHitbox,
   type NeighborIslandHitbox,
 } from "@/lib/town-renderer";
 import type { TownDTO } from "./types";
@@ -181,6 +188,29 @@ function pickVariedBubble(pool: string[]): string {
 
 const BASE_TILE_W = 98;
 const ISO_RATIO = 0.577; // Exact 30-degree isometric ratio matching 3D dioramas
+const BASE_GRID_W = BASE_TILE_W * GRID_SIZE;
+const BASE_GRID_H = BASE_GRID_W * ISO_RATIO;
+
+// Full-scale connected archipelago world anchor coordinates (in zoom=1 pixels)
+const ISLAND_WORLD_ANCHOR: Record<IslandId, { x: number; y: number }> = {
+  sunlit_main: { x: 0, y: 0 },
+  sakura_onsen: { x: BASE_GRID_W * 1.66, y: -BASE_GRID_H * 0.12 },
+  golden_harbor: { x: BASE_GRID_W * 3.32, y: BASE_GRID_H * 0.04 },
+};
+
+function getNearestIslandToCam(camX: number, camY: number): IslandId {
+  let best: IslandId = "sunlit_main";
+  let bestDist = Infinity;
+  for (const id of ISLAND_ORDER) {
+    const a = ISLAND_WORLD_ANCHOR[id];
+    const d = Math.hypot(camX - a.x, camY - a.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = id;
+    }
+  }
+  return best;
+}
 
 function findRoadPath(
   startCell: number,
@@ -232,6 +262,7 @@ export function SunlitTownCanvas({
   onShopSale,
   onInteractEntity,
   onSelectNeighborIsland,
+  onOpenFishing,
   onRequestExpand,
   onZoomChange,
   onMapInteract,
@@ -254,7 +285,12 @@ export function SunlitTownCanvas({
   onCancelMove?: () => void;
   onShopSale?: (cellIndex: number, amount: number) => void;
   onInteractEntity?: (ev: InteractEntityEvent) => void;
-  onSelectNeighborIsland?: (islandId: IslandId, unlocked: boolean) => void;
+  onSelectNeighborIsland?: (
+    islandId: IslandId,
+    unlocked: boolean,
+    canUnlock?: boolean
+  ) => void;
+  onOpenFishing?: () => void;
   onRequestExpand: () => void;
   onZoomChange: (nextZoom: number) => void;
   onMapInteract?: () => void;
@@ -265,9 +301,18 @@ export function SunlitTownCanvas({
   const bgImagesRef = useRef<Partial<Record<TownThemeId, HTMLImageElement>>>({});
   const islandImagesRef = useRef<Partial<Record<IslandId, HTMLImageElement>>>({});
   const neighborHitboxesRef = useRef<NeighborIslandHitbox[]>([]);
+  const fishingHitboxRef = useRef<FishingBoatHitbox | null>(null);
   const hoveredRef = useRef<number | null>(null);
   const mousePosRef = useRef({ x: -999, y: -999 });
-  const panRef = useRef({ x: 0, y: 12 });
+  const initialAnchor =
+    ISLAND_WORLD_ANCHOR[town.activeIsland || "sunlit_main"] || { x: 0, y: 0 };
+  const camRef = useRef({ x: initialAnchor.x, y: initialAnchor.y - 12 });
+  const camTargetRef = useRef<{ x: number; y: number } | null>(null);
+  const bgWeightsRef = useRef<Record<TownThemeId, number>>({
+    daylight: (town.activeIsland || "sunlit_main") === "sunlit_main" ? 1 : 0,
+    sakura: town.activeIsland === "sakura_onsen" ? 1 : 0,
+    sunset: town.activeIsland === "golden_harbor" ? 1 : 0,
+  });
   const dragRef = useRef({
     down: false,
     moved: false,
@@ -306,6 +351,7 @@ export function SunlitTownCanvas({
     onShopSale,
     onInteractEntity,
     onSelectNeighborIsland,
+    onOpenFishing,
     onRequestExpand,
     onZoomChange,
     onMapInteract,
@@ -329,6 +375,7 @@ export function SunlitTownCanvas({
       onShopSale,
       onInteractEntity,
       onSelectNeighborIsland,
+      onOpenFishing,
       onRequestExpand,
       onZoomChange,
       onMapInteract,
@@ -351,8 +398,14 @@ export function SunlitTownCanvas({
   }, [town.id]);
 
   // Reset pedestrians when switching to a different island so they spawn on its roads
+  // Reset pedestrians & smoothly glide camera only if far from newly active island
   useEffect(() => {
     walkersRef.current = [];
+    const anchor =
+      ISLAND_WORLD_ANCHOR[town.activeIsland || "sunlit_main"] || { x: 0, y: 0 };
+    if (Math.hypot(camRef.current.x - anchor.x, camRef.current.y - anchor.y) > BASE_GRID_W * 0.72) {
+      camTargetRef.current = { x: anchor.x, y: anchor.y - 12 };
+    }
   }, [town.activeIsland]);
 
   // Trigger shopping rush wave when player rings the street bell!
@@ -429,8 +482,16 @@ export function SunlitTownCanvas({
     const curZoom = propsRef.current.zoom;
     const tileW = BASE_TILE_W * curZoom;
     const tileH = tileW * ISO_RATIO;
-    const ox = w * 0.5 + panRef.current.x;
-    const oy = h * 0.5 - tileH * (GRID_SIZE / 2) + panRef.current.y;
+    const actAnchor =
+      ISLAND_WORLD_ANCHOR[propsRef.current.town.activeIsland || "sunlit_main"] || {
+        x: 0,
+        y: 0,
+      };
+    const ox = w * 0.5 + (actAnchor.x - camRef.current.x) * curZoom;
+    const oy =
+      h * 0.5 -
+      tileH * (GRID_SIZE / 2) +
+      (actAnchor.y - camRef.current.y) * curZoom;
 
     for (const fx of fxBatch) {
       if (fx.id <= lastFxIdRef.current) continue;
@@ -514,14 +575,21 @@ export function SunlitTownCanvas({
     resize();
     window.addEventListener("resize", resize);
 
-    const getLayout = () => {
+    const getIslandLayout = (islandId: IslandId) => {
       const z = propsRef.current.zoom;
       const tileW = BASE_TILE_W * z;
       const tileH = tileW * ISO_RATIO;
-      const ox = width * 0.5 + panRef.current.x;
-      const oy = height * 0.5 - tileH * (GRID_SIZE / 2) + panRef.current.y;
+      const anchor = ISLAND_WORLD_ANCHOR[islandId] || { x: 0, y: 0 };
+      const ox = width * 0.5 + (anchor.x - camRef.current.x) * z;
+      const oy =
+        height * 0.5 -
+        tileH * (GRID_SIZE / 2) +
+        (anchor.y - camRef.current.y) * z;
       return { tileW, tileH, ox, oy, z };
     };
+
+    const getLayout = () =>
+      getIslandLayout(propsRef.current.town.activeIsland || "sunlit_main");
 
     const isoToScreen = (
       r: number,
@@ -555,13 +623,14 @@ export function SunlitTownCanvas({
 
     const onMouseDown = (e: MouseEvent) => {
       if (e.button !== 0) return;
+      camTargetRef.current = null;
       dragRef.current = {
         down: true,
         moved: false,
         startX: e.clientX,
         startY: e.clientY,
-        origPanX: panRef.current.x,
-        origPanY: panRef.current.y,
+        origPanX: camRef.current.x,
+        origPanY: camRef.current.y,
       };
     };
 
@@ -579,9 +648,13 @@ export function SunlitTownCanvas({
             propsRef.current.onMapInteract?.();
           }
           dragRef.current.moved = true;
-          panRef.current = {
-            x: Math.max(-520, Math.min(520, dragRef.current.origPanX + dx)),
-            y: Math.max(-380, Math.min(380, dragRef.current.origPanY + dy)),
+          const z = propsRef.current.zoom;
+          camRef.current = {
+            x: Math.max(
+              -520,
+              Math.min(BASE_GRID_W * 3.32 + 520, dragRef.current.origPanX - dx / z)
+            ),
+            y: Math.max(-440, Math.min(440, dragRef.current.origPanY - dy / z)),
           };
           canvas.style.cursor = "grabbing";
           return;
@@ -603,10 +676,25 @@ export function SunlitTownCanvas({
       const { armedKind: armed, movingFromCell: movingFrom, town: curTown } = propsRef.current;
       if (armed || movingFrom !== null) return false;
 
-      // 0. Check Clickable Connected Neighboring Islands across the cross-sea bridges!
+      // 0a. Check Live Fishing Boat on the ocean!
+      const fHit = fishingHitboxRef.current;
+      if (fHit && Math.hypot(mx - fHit.x, my - fHit.y) <= fHit.radius) {
+        propsRef.current.onOpenFishing?.();
+        return true;
+      }
+
+      // 0b. Check Clickable Full-Scale Connected Neighboring Islands across the cross-sea bridges!
       for (const nb of neighborHitboxesRef.current) {
         if (Math.hypot(mx - nb.x, my - nb.y) <= nb.radius) {
-          propsRef.current.onSelectNeighborIsland?.(nb.islandId, nb.unlocked);
+          if (nb.unlocked) {
+            const anchor = ISLAND_WORLD_ANCHOR[nb.islandId];
+            camTargetRef.current = { x: anchor.x, y: anchor.y - 12 };
+          }
+          propsRef.current.onSelectNeighborIsland?.(
+            nb.islandId,
+            nb.unlocked,
+            nb.canUnlock
+          );
           return true;
         }
       }
@@ -751,11 +839,25 @@ export function SunlitTownCanvas({
       return false;
     };
 
+    const syncFocusedIslandAfterPan = () => {
+      const nearest = getNearestIslandToCam(camRef.current.x, camRef.current.y);
+      const curTown = propsRef.current.town;
+      if (nearest !== curTown.activeIsland) {
+        const isl = curTown.islands.find((i) => i.id === nearest);
+        if (isl?.unlocked) {
+          propsRef.current.onSelectNeighborIsland?.(nearest, true, false);
+        }
+      }
+    };
+
     const onMouseUp = (e: MouseEvent) => {
       if (!dragRef.current.down) return;
       const wasDragged = dragRef.current.moved;
       dragRef.current.down = false;
-      if (wasDragged) return;
+      if (wasDragged) {
+        syncFocusedIslandAfterPan();
+        return;
+      }
 
       const rect = canvas.getBoundingClientRect();
       const mx = e.clientX - rect.left;
@@ -819,14 +921,15 @@ export function SunlitTownCanvas({
 
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 1) {
+        camTargetRef.current = null;
         const touch = e.touches[0];
         dragRef.current = {
           down: true,
           moved: false,
           startX: touch.clientX,
           startY: touch.clientY,
-          origPanX: panRef.current.x,
-          origPanY: panRef.current.y,
+          origPanX: camRef.current.x,
+          origPanY: camRef.current.y,
         };
       }
     };
@@ -842,9 +945,13 @@ export function SunlitTownCanvas({
             propsRef.current.onMapInteract?.();
           }
           dragRef.current.moved = true;
-          panRef.current = {
-            x: Math.max(-520, Math.min(520, dragRef.current.origPanX + dx)),
-            y: Math.max(-380, Math.min(380, dragRef.current.origPanY + dy)),
+          const z = propsRef.current.zoom;
+          camRef.current = {
+            x: Math.max(
+              -520,
+              Math.min(BASE_GRID_W * 3.32 + 520, dragRef.current.origPanX - dx / z)
+            ),
+            y: Math.max(-440, Math.min(440, dragRef.current.origPanY - dy / z)),
           };
         }
       }
@@ -853,7 +960,11 @@ export function SunlitTownCanvas({
     const onTouchEnd = (e: TouchEvent) => {
       const wasDragged = dragRef.current.moved;
       dragRef.current.down = false;
-      if (wasDragged || e.changedTouches.length === 0) return;
+      if (wasDragged) {
+        syncFocusedIslandAfterPan();
+        return;
+      }
+      if (e.changedTouches.length === 0) return;
       const touch = e.changedTouches[0];
       const rect = canvas.getBoundingClientRect();
       const mx = touch.clientX - rect.left;
@@ -957,9 +1068,12 @@ export function SunlitTownCanvas({
       z: number,
       level: number,
       alpha = 1,
-      cellIndex = -1
+      cellIndex = -1,
+      buildingIslandId?: IslandId
     ) => {
       const sprite = spritesRef.current[kind];
+      const bIsland: IslandId =
+        buildingIslandId || propsRef.current.town.activeIsland || "sunlit_main";
       ctx.save();
       ctx.globalAlpha = alpha;
 
@@ -1097,6 +1211,89 @@ export function SunlitTownCanvas({
 
         ctx.drawImage(sprite, drawX, drawY, size, size);
 
+        // Island-Specific Architectural Characteristics on EVERY Building!
+        if (alpha === 1) {
+          if (bIsland === "sakura_onsen") {
+            // Kyoto Sakura Onsen Style: glowing crimson paper lanterns (提灯) + drifting pink sakura petals around eaves!
+            const glowPulse = 0.8 + 0.2 * Math.sin(t * 3.6 + px * 0.04);
+            const lPts = [
+              [px - tileW * 0.34, py + tileH * 0.42 - terraceLift],
+              [px + tileW * 0.34, py + tileH * 0.42 - terraceLift],
+            ];
+            for (const [lx, ly] of lPts) {
+              ctx.fillStyle = `rgba(251, 113, 133, ${0.32 * glowPulse})`;
+              ctx.beginPath();
+              ctx.arc(lx, ly - 5 * z, 6.2 * z, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#DC2626";
+              ctx.beginPath();
+              ctx.ellipse(lx, ly - 5 * z, 2.5 * z, 3.3 * z, 0, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#FEF08A";
+              ctx.beginPath();
+              ctx.arc(lx, ly - 5 * z, 1.2 * z, 0, Math.PI * 2);
+              ctx.fill();
+            }
+            // Delicate sakura petal drifting off the roofline
+            const rawPet = (t * 0.42 + Math.abs(px) * 0.017) % 1;
+            const pPhase = rawPet < 0 ? rawPet + 1 : rawPet;
+            const petX = px + Math.sin(t * 2.1 + px) * size * 0.24;
+            const petY = drawY + size * (0.28 + pPhase * 0.44);
+            ctx.fillStyle = `rgba(251, 182, 206, ${Math.max(0, Math.sin(pPhase * Math.PI) * 0.88)})`;
+            ctx.beginPath();
+            ctx.ellipse(petX, petY, Math.max(0.5, 2.8 * z), Math.max(0.5, 1.5 * z), t + px, 0, Math.PI * 2);
+            ctx.fill();
+          } else if (bIsland === "golden_harbor") {
+            // Golden Harbor Style: warm Mediterranean golden-hour rim shimmer + glowing brass port sconces!
+            const sPulse = 0.78 + 0.22 * Math.sin(t * 3.8 + px * 0.03);
+            const goldWash = ctx.createRadialGradient(
+              px,
+              drawY + size * 0.42,
+              size * 0.06,
+              px,
+              drawY + size * 0.42,
+              size * 0.48
+            );
+            goldWash.addColorStop(0, "rgba(254, 215, 102, 0.16)");
+            goldWash.addColorStop(1, "rgba(254, 215, 102, 0)");
+            ctx.fillStyle = goldWash;
+            ctx.beginPath();
+            ctx.arc(px, drawY + size * 0.42, size * 0.48, 0, Math.PI * 2);
+            ctx.fill();
+
+            const sPts = [
+              [px - tileW * 0.36, py + tileH * 0.48 - terraceLift],
+              [px + tileW * 0.36, py + tileH * 0.48 - terraceLift],
+            ];
+            for (const [sx, sy] of sPts) {
+              ctx.fillStyle = `rgba(251, 191, 36, ${0.44 * sPulse})`;
+              ctx.beginPath();
+              ctx.arc(sx, sy - 6 * z, 5.5 * z, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#FFFBEB";
+              ctx.beginPath();
+              ctx.arc(sx, sy - 6 * z, 2.0 * z, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          } else {
+            // Sunlit Main Island Style: crisp Mediterranean coastal azure-and-white awning trim & sea-breeze pennant dot!
+            const cPts = [
+              [px - tileW * 0.34, py + tileH * 0.56 - terraceLift],
+              [px + tileW * 0.34, py + tileH * 0.56 - terraceLift],
+            ];
+            for (const [cx2, cy2] of cPts) {
+              ctx.fillStyle = "#0EA5E9";
+              ctx.beginPath();
+              ctx.arc(cx2, cy2 - 2.5 * z, 2.2 * z, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.fillStyle = "#F0F9FF";
+              ctx.beginPath();
+              ctx.arc(cx2 - 0.5 * z, cy2 - 3 * z, 1.0 * z, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+
         // Subtle animated life & Lv.2 / Lv.3 Architectural Adornments on top of the 3D miniature!
         if (alpha === 1) {
           // Rising warm culinary / hot-spring steam (richer & double-plume at Lv.2/Lv.3!)
@@ -1108,7 +1305,8 @@ export function SunlitTownCanvas({
           ) {
             const plumes = level >= 2 || kind === "onsen" ? 2 : 1;
             for (let pi = 0; pi < plumes; pi++) {
-              const puff = (t * 0.55 + px * 0.01 + pi * 0.48) % 1;
+              const rawPuff = (t * 0.55 + Math.abs(px) * 0.01 + pi * 0.48) % 1;
+              const puff = rawPuff < 0 ? rawPuff + 1 : rawPuff;
               const stX =
                 kind === "bakery"
                   ? px + size * 0.24
@@ -1131,7 +1329,7 @@ export function SunlitTownCanvas({
               ctx.arc(
                 stX + Math.sin(t * 2.2 + puff * 4 + pi) * 3.5 * z,
                 stY - puff * 20 * z,
-                (2.6 + puff * 4.2) * z,
+                Math.max(0.5, (2.6 + puff * 4.2) * z),
                 0,
                 Math.PI * 2
               );
@@ -1226,7 +1424,8 @@ export function SunlitTownCanvas({
 
             // 3 Gentle rising golden sparkle motes around Lv.3 flagship
             for (let si = 0; si < 3; si++) {
-              const spPhase = (t * 0.45 + si * 0.33 + px * 0.01) % 1;
+              const rawSp = (t * 0.45 + si * 0.33 + Math.abs(px) * 0.01) % 1;
+              const spPhase = rawSp < 0 ? rawSp + 1 : rawSp;
               const sx = px + Math.sin(si * 2.2 + t * 1.4) * size * 0.3;
               const sy = drawY + size * (0.65 - spPhase * 0.5);
               const sa = Math.sin(spPhase * Math.PI) * 0.9;
@@ -1279,17 +1478,39 @@ export function SunlitTownCanvas({
       t += 0.016 * (speedMult === 0 ? 0.25 : speedMult);
       const {
         town: curTown,
-        theme: curTheme,
         selectedCell: selCell,
         armedKind: armed,
       } = propsRef.current;
-      const palette = TOWN_THEMES[curTheme] || TOWN_THEMES.daylight;
 
-      // 1. 3D Animated Film Panoramic Island Backdrop with Smooth Parallax Depth!
-      const bgImg = bgImagesRef.current[curTheme] || bgImagesRef.current.daylight;
-      if (bgImg && bgImg.complete && bgImg.naturalWidth > 0) {
+      // Smooth camera glide when clicking a neighbor island or unlocking a new island
+      if (camTargetRef.current && !dragRef.current.down) {
+        const dx = camTargetRef.current.x - camRef.current.x;
+        const dy = camTargetRef.current.y - camRef.current.y;
+        if (Math.hypot(dx, dy) < 2) {
+          camRef.current = { ...camTargetRef.current };
+          camTargetRef.current = null;
+        } else {
+          camRef.current = {
+            x: camRef.current.x + dx * 0.11,
+            y: camRef.current.y + dy * 0.11,
+          };
+        }
+      }
+
+      // Dynamic Sky/Ocean Theme based on WHICH full-scale island the player panned over!
+      const focusedIslandId = getNearestIslandToCam(camRef.current.x, camRef.current.y);
+      const targetTheme: TownThemeId = ISLANDS[focusedIslandId].defaultTheme;
+      const palette = TOWN_THEMES[targetTheme] || TOWN_THEMES.daylight;
+
+      (["daylight", "sakura", "sunset"] as TownThemeId[]).forEach((tid) => {
+        const goal = tid === targetTheme ? 1 : 0;
+        bgWeightsRef.current[tid] += (goal - bgWeightsRef.current[tid]) * 0.055;
+      });
+
+      // 1. 3D Animated Film Panoramic Island Backdrops with Smooth Crossfade & Parallax!
+      const drawBackdropImage = (img: HTMLImageElement, alpha: number) => {
         const bleed = 1.07 + Math.sin(t * 0.22) * 0.012;
-        const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
+        const imgAspect = img.naturalWidth / img.naturalHeight;
         const viewAspect = width / height;
         let drawW = width * bleed;
         let drawH = height * bleed;
@@ -1298,22 +1519,38 @@ export function SunlitTownCanvas({
         } else {
           drawW = drawH * imgAspect;
         }
-        // Subtle 3D camera parallax opposing island pan!
-        const paraX = Math.max(-28, Math.min(28, panRef.current.x * 0.065));
-        const paraY = Math.max(-20, Math.min(20, panRef.current.y * 0.055));
+        const paraX = Math.max(-34, Math.min(34, -(camRef.current.x - ISLAND_WORLD_ANCHOR[focusedIslandId].x) * 0.035));
+        const paraY = Math.max(-22, Math.min(22, -camRef.current.y * 0.04));
         const bx = (width - drawW) / 2 + paraX;
         const by = (height - drawH) / 2 + paraY;
+        ctx.save();
+        ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = "high";
-        ctx.drawImage(bgImg, bx, by, drawW, drawH);
+        ctx.drawImage(img, bx, by, drawW, drawH);
+        ctx.restore();
+      };
+
+      const primaryBg = bgImagesRef.current[targetTheme] || bgImagesRef.current.daylight;
+      if (primaryBg && primaryBg.complete && primaryBg.naturalWidth > 0) {
+        // Draw base layer solidly first, then crossfade any outgoing/incoming island atmosphere
+        drawBackdropImage(primaryBg, 1);
+        (["daylight", "sakura", "sunset"] as TownThemeId[]).forEach((tid) => {
+          if (tid === targetTheme) return;
+          const w = bgWeightsRef.current[tid];
+          const im = bgImagesRef.current[tid];
+          if (w > 0.02 && im && im.complete && im.naturalWidth > 0) {
+            drawBackdropImage(im, w);
+          }
+        });
 
         // Volumetric breathing diagonal cinema god-rays across upper sky
         ctx.save();
         const rayAlpha = 0.08 + 0.04 * Math.sin(t * 0.7);
         const rayColor =
-          curTheme === "sunset"
+          targetTheme === "sunset"
             ? `rgba(255, 224, 150, ${rayAlpha * 1.35})`
-            : curTheme === "sakura"
+            : targetTheme === "sakura"
             ? `rgba(255, 228, 240, ${rayAlpha * 1.2})`
             : `rgba(255, 252, 232, ${rayAlpha * 1.25})`;
         for (let ri = 0; ri < 3; ri++) {
@@ -1340,9 +1577,9 @@ export function SunlitTownCanvas({
           const tw = Math.max(0, Math.sin(t * 3.1 + gi * 1.9));
           if (tw < 0.35) continue;
           ctx.fillStyle =
-            curTheme === "sunset"
+            targetTheme === "sunset"
               ? `rgba(255, 244, 196, ${tw * 0.78})`
-              : curTheme === "sakura"
+              : targetTheme === "sakura"
               ? `rgba(255, 240, 248, ${tw * 0.72})`
               : `rgba(255, 255, 255, ${tw * 0.75})`;
           ctx.beginPath();
@@ -1363,36 +1600,32 @@ export function SunlitTownCanvas({
         vig.addColorStop(0, "rgba(0, 0, 0, 0)");
         vig.addColorStop(
           1,
-          curTheme === "sunset"
+          targetTheme === "sunset"
             ? "rgba(48, 22, 12, 0.22)"
-            : curTheme === "sakura"
+            : targetTheme === "sakura"
             ? "rgba(56, 28, 48, 0.14)"
             : "rgba(12, 42, 68, 0.16)"
         );
         ctx.fillStyle = vig;
         ctx.fillRect(0, 0, width, height);
       } else {
-        // Fallback sunlit gradient before image loads
         const skyGrad = ctx.createLinearGradient(0, 0, 0, height);
         skyGrad.addColorStop(0, palette.skyTop);
         skyGrad.addColorStop(0.52, palette.skyBottom);
         skyGrad.addColorStop(
           1,
-          curTheme === "sunset"
+          targetTheme === "sunset"
             ? "#F59E6C"
-            : curTheme === "sakura"
+            : targetTheme === "sakura"
             ? "#A5D8F3"
             : "#82C6EC"
         );
         ctx.fillStyle = skyGrad;
         ctx.fillRect(0, 0, width, height);
-      }
 
-      // Fallback drifting clouds ONLY before the photorealistic 3D film sky backdrop loads
-      if (!(bgImg && bgImg.complete && bgImg.naturalWidth > 0)) {
         ctx.save();
         ctx.fillStyle =
-          curTheme === "sunset"
+          targetTheme === "sunset"
             ? "rgba(255, 232, 198, 0.3)"
             : "rgba(255, 255, 255, 0.3)";
         for (const cl of clouds) {
@@ -1407,62 +1640,225 @@ export function SunlitTownCanvas({
         ctx.restore();
       }
 
-      const { tileW, tileH, ox, oy, z } = getLayout();
+      const activeIsland: IslandId = curTown.activeIsland || "sunlit_main";
+      const { tileW, tileH, ox, oy, z } = getIslandLayout(activeIsland);
+      const gridW = tileW * GRID_SIZE;
+      const gridH = tileH * GRID_SIZE;
       const rimPadW = 46 * z;
       const rimPadH = rimPadW * ISO_RATIO;
-      const islandW = tileW * GRID_SIZE + rimPadW;
-      const islandH = tileH * GRID_SIZE + rimPadH;
+      const islandW = gridW + rimPadW;
+      const islandH = gridH + rimPadH;
       const islandTopY = oy - rimPadH * 0.5;
       const earthDepth = 30 * z;
 
-      // Rich 3D cinema ambient shadow cast by floating diorama island onto the ocean below
-      const shadowGrad = ctx.createRadialGradient(
-        ox,
-        islandTopY + islandH * 0.62 + earthDepth + 24 * z,
-        islandW * 0.1,
-        ox,
-        islandTopY + islandH * 0.62 + earthDepth + 24 * z,
-        islandW * 0.54
+      // 1b. Draw Grand Cross-Sea Arched Bridges connecting all 3 Full-Scale Islands!
+      const l0 = getIslandLayout("sunlit_main");
+      const l1 = getIslandLayout("sakura_onsen");
+      const l2 = getIslandLayout("golden_harbor");
+      const sumSakura = curTown.islands.find((i) => i.id === "sakura_onsen");
+      const sumHarbor = curTown.islands.find((i) => i.id === "golden_harbor");
+      drawGrandCrossSeaBridge(
+        ctx,
+        l0.ox + gridW * 0.68,
+        l0.oy + gridH * 0.52,
+        l1.ox - gridW * 0.68,
+        l1.oy + gridH * 0.52,
+        z,
+        Boolean(sumSakura?.unlocked),
+        t
       );
-      shadowGrad.addColorStop(0, "rgba(12, 32, 58, 0.34)");
-      shadowGrad.addColorStop(0.68, "rgba(12, 32, 58, 0.16)");
-      shadowGrad.addColorStop(1, "rgba(12, 32, 58, 0)");
-      ctx.fillStyle = shadowGrad;
-      ctx.beginPath();
-      ctx.ellipse(
-        ox,
-        islandTopY + islandH * 0.62 + earthDepth + 24 * z,
-        islandW * 0.54,
-        islandH * 0.38,
-        0,
-        0,
-        Math.PI * 2
+      drawGrandCrossSeaBridge(
+        ctx,
+        l1.ox + gridW * 0.68,
+        l1.oy + gridH * 0.52,
+        l2.ox - gridW * 0.68,
+        l2.oy + gridH * 0.52,
+        z,
+        Boolean(sumHarbor?.unlocked),
+        t
       );
-      ctx.fill();
 
-      // Photorealistic 3D Aerial Island Terrain + Connected Cross-Sea Archipelago!
-      const activeIsland: IslandId = curTown.activeIsland || "sunlit_main";
-      const unlockedSet = new Set<IslandId>(
-        curTown.islands.filter((i) => i.unlocked).map((i) => i.id)
-      );
+      // 1c. Draw the OTHER 2 Connected Full-Scale Islands (Unlocked with live towns, or Locked "待开辟"!)
+      const nextNeighborHitboxes: NeighborIslandHitbox[] = [];
+      for (const otherId of ISLAND_ORDER) {
+        if (otherId === activeIsland) continue;
+        const otherLayout = getIslandLayout(otherId);
+        // Cull only if completely far outside viewport
+        if (
+          otherLayout.ox + gridW * 1.1 < 0 ||
+          otherLayout.ox - gridW * 1.1 > width
+        ) {
+          continue;
+        }
+        const islSummary = curTown.islands.find((i) => i.id === otherId);
+        const otherImg = islandImagesRef.current[otherId];
+        if (otherImg && otherImg.complete && otherImg.naturalWidth > 0) {
+          drawRealisticIslandBase(
+            ctx,
+            otherImg,
+            otherLayout.ox,
+            otherLayout.oy,
+            gridW,
+            gridH,
+            z,
+            otherId,
+            t
+          );
+        }
+
+        if (islSummary?.unlocked) {
+          // Render this connected island's REAL built roads & 3D buildings at full 1:1 scale!
+          const oGrid = islSummary.grid || [];
+          for (let sum = 0; sum <= (GRID_SIZE - 1) * 2; sum++) {
+            for (let r = 0; r < GRID_SIZE; r++) {
+              const c = sum - r;
+              if (c < 0 || c >= GRID_SIZE) continue;
+              const idx = r * GRID_SIZE + c;
+              const cell = oGrid[idx];
+              const pt = isoToScreen(
+                r,
+                c,
+                otherLayout.ox,
+                otherLayout.oy,
+                tileW,
+                tileH
+              );
+              if (cell?.kind === "road") {
+                const isW = (rr: number, cc: number) => {
+                  if (rr < 0 || rr >= GRID_SIZE || cc < 0 || cc >= GRID_SIZE)
+                    return false;
+                  const k = oGrid[rr * GRID_SIZE + cc]?.kind;
+                  return k === "road" || k === "station";
+                };
+                drawRoadTile(
+                  ctx,
+                  pt.x,
+                  pt.y,
+                  tileW,
+                  tileH,
+                  {
+                    n: isW(r - 1, c),
+                    s: isW(r + 1, c),
+                    e: isW(r, c + 1),
+                    w: isW(r, c - 1),
+                  },
+                  otherId
+                );
+              } else {
+                drawGroundTile(
+                  ctx,
+                  pt.x,
+                  pt.y,
+                  tileW,
+                  tileH,
+                  r,
+                  c,
+                  isCellUnlocked(idx, islSummary.landTier),
+                  otherId,
+                  true,
+                  false
+                );
+              }
+            }
+          }
+          for (let sum = 0; sum <= (GRID_SIZE - 1) * 2; sum++) {
+            for (let r = 0; r < GRID_SIZE; r++) {
+              const c = sum - r;
+              if (c < 0 || c >= GRID_SIZE) continue;
+              const idx = r * GRID_SIZE + c;
+              const cell = oGrid[idx];
+              if (cell?.kind && cell.kind !== "road" && cell.level > 0) {
+                const pt = isoToScreen(
+                  r,
+                  c,
+                  otherLayout.ox,
+                  otherLayout.oy,
+                  tileW,
+                  tileH
+                );
+                draw3DSpriteAt(
+                  cell.kind,
+                  pt.x,
+                  pt.y,
+                  tileW,
+                  tileH,
+                  z,
+                  cell.level,
+                  1,
+                  -1,
+                  otherId
+                );
+              }
+            }
+          }
+
+          // Floating clickable island crest above unlocked neighbor big island
+          ctx.save();
+          ctx.font = `900 ${Math.max(12, Math.round(14 * z))}px ui-sans-serif, system-ui, sans-serif`;
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.lineWidth = 4;
+          ctx.strokeStyle = "rgba(255, 251, 242, 0.94)";
+          const tag = `${islSummary.name} · 点击切入经营`;
+          ctx.strokeText(tag, otherLayout.ox, otherLayout.oy - 22 * z);
+          ctx.fillStyle = "#0369A1";
+          ctx.fillText(tag, otherLayout.ox, otherLayout.oy - 22 * z);
+          ctx.restore();
+
+          nextNeighborHitboxes.push({
+            islandId: otherId,
+            x: otherLayout.ox,
+            y: otherLayout.oy + gridH * 0.5,
+            radius: gridW * 0.48,
+            unlocked: true,
+            canUnlock: false,
+          });
+        } else {
+          // Locked ("待开辟") full-scale island with sequential clearing progress banner!
+          const prevIslandId =
+            otherId === "sakura_onsen" ? "sunlit_main" : "sakura_onsen";
+          const prevSummary = curTown.islands.find((i) => i.id === prevIslandId);
+          const prevLandOk = (prevSummary?.landTier ?? 0) >= ISLAND_CLEAR_REQUIREMENTS.minLandTier;
+          const prevBld = prevSummary?.buildingCount ?? 0;
+          const prereqText = `需先打通「${prevSummary?.name || ISLANDS[prevIslandId].name}」（${
+            prevLandOk ? "10×10✓" : "待扩满10×10"
+          } · 建筑 ${prevBld}/${ISLAND_CLEAR_REQUIREMENTS.minBuildings}）`;
+
+          drawLockedIslandOverlay(
+            ctx,
+            otherLayout.ox,
+            otherLayout.oy + gridH * 0.5,
+            gridW,
+            gridH,
+            z,
+            {
+              name: ISLANDS[otherId].name,
+              subtitle: ISLANDS[otherId].subtitle,
+              canUnlock: Boolean(islSummary?.canUnlock),
+              unlockCash: ISLANDS[otherId].unlockCash,
+              prereqText,
+            },
+            t
+          );
+
+          nextNeighborHitboxes.push({
+            islandId: otherId,
+            x: otherLayout.ox,
+            y: otherLayout.oy + gridH * 0.5,
+            radius: gridW * 0.45,
+            unlocked: false,
+            canUnlock: Boolean(islSummary?.canUnlock),
+          });
+        }
+      }
+      neighborHitboxesRef.current = nextNeighborHitboxes;
+
+      // 1d. Render the ACTIVE Full-Scale Island Terrain!
       const realisticIslandImg = islandImagesRef.current[activeIsland];
       const hasRealisticTerrain = Boolean(
         realisticIslandImg &&
           realisticIslandImg.complete &&
           realisticIslandImg.naturalWidth > 0
-      );
-
-      neighborHitboxesRef.current = drawConnectedNeighborIslands(
-        ctx,
-        ox,
-        islandTopY,
-        islandW,
-        islandH,
-        z,
-        activeIsland,
-        unlockedSet,
-        t,
-        islandImagesRef.current
       );
 
       if (hasRealisticTerrain && realisticIslandImg) {
@@ -1471,8 +1867,8 @@ export function SunlitTownCanvas({
           realisticIslandImg,
           ox,
           oy,
-          tileW * GRID_SIZE,
-          tileH * GRID_SIZE,
+          gridW,
+          gridH,
           z,
           activeIsland,
           t
@@ -2131,6 +2527,44 @@ export function SunlitTownCanvas({
         );
       }
 
+      // Live Animated Deep-Sea Fishing Trawler Boat moored / sailing off the active island's bay!
+      const fState = curTown.fishing;
+      const nowMs = Date.now();
+      const activeVoy = fState?.activeVoyage;
+      const boatStatus: {
+        boatLevel: number;
+        state: "idle" | "sailing" | "ready";
+        remainSec: number;
+        groundName?: string;
+      } = activeVoy
+        ? nowMs >= activeVoy.endsAt
+          ? {
+              boatLevel: fState.boatLevel || 1,
+              state: "ready",
+              remainSec: 0,
+              groundName: FISHING_GROUNDS.find((g) => g.id === activeVoy.groundId)?.name,
+            }
+          : {
+              boatLevel: fState.boatLevel || 1,
+              state: "sailing",
+              remainSec: Math.max(1, Math.ceil((activeVoy.endsAt - nowMs) / 1000)),
+              groundName: FISHING_GROUNDS.find((g) => g.id === activeVoy.groundId)?.name,
+            }
+        : {
+            boatLevel: fState?.boatLevel || 1,
+            state: "idle",
+            remainSec: 0,
+          };
+
+      fishingHitboxRef.current = drawFishingBoat(
+        ctx,
+        ox - gridW * 0.44,
+        oy + gridH * 1.03,
+        z,
+        boatStatus,
+        t
+      );
+
       // 5. Crisp Floating Tooltips & Compact Status Pips (never obstructing 3D rooftops)
       for (const tip of deferredTooltips) {
         ctx.save();
@@ -2377,9 +2811,9 @@ export function SunlitTownCanvas({
       }
       collectiblesRef.current = nextCollectibles;
 
-      // 7. Gentle Floating Sakura Petals (always subtle, richer in Sakura theme / Sakura Onsen Island)
+      // 7. Gentle Floating Sakura Petals (always subtle, richer when focused on Sakura Onsen Island)
       const petalCount =
-        curTheme === "sakura" || curTown.activeIsland === "sakura_onsen"
+        targetTheme === "sakura" || focusedIslandId === "sakura_onsen"
           ? 22
           : 7;
       ctx.save();
@@ -2398,7 +2832,7 @@ export function SunlitTownCanvas({
         ctx.translate(p.x, p.y);
         ctx.rotate(p.rot);
         ctx.fillStyle =
-          curTheme === "sunset"
+          targetTheme === "sunset"
             ? "rgba(254, 215, 170, 0.65)"
             : "rgba(251, 182, 206, 0.72)";
         ctx.beginPath();
@@ -2409,7 +2843,7 @@ export function SunlitTownCanvas({
       ctx.restore();
 
       // 8. Sunset Golden Warm Wash
-      if (curTheme === "sunset") {
+      if (targetTheme === "sunset") {
         ctx.fillStyle = "rgba(251, 146, 60, 0.07)";
         ctx.fillRect(0, 0, width, height);
       }

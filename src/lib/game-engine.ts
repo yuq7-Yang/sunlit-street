@@ -1,9 +1,16 @@
 import crypto from "node:crypto";
 import { getDb, withTransaction } from "./db";
 import {
+  createDefaultFishingState,
   createIslandStarterGrid,
   CREDIT_SERVICES,
+  FISHING_BOAT_LEVELS,
+  FISHING_GROUNDS,
   getDemolishRefund,
+  getFishingVoyageDurationMs,
+  getIslandBuildingTrait,
+  getIslandClearProgress,
+  getPreviousIslandId,
   GRID_SIZE,
   ISLAND_ORDER,
   ISLANDS,
@@ -11,11 +18,14 @@ import {
   LAND_TIERS,
   MILESTONES,
   PRICING_TIERS,
+  rollFishingHaul,
   TILES,
   TOWN_RANKS,
   TOWN_THEMES,
   WEATHERS,
   type CellState,
+  type FishingGroundId,
+  type FishingState,
   type IslandId,
   type IslandState,
   type PricingTier,
@@ -98,6 +108,7 @@ export function computeTownAnalysis(params: {
   festivalActive: boolean;
   netWorth: number;
   islandId?: IslandId;
+  freshSupplyActive?: boolean;
 }): TownAnalysis {
   const {
     grid,
@@ -107,6 +118,7 @@ export function computeTownAnalysis(params: {
     festivalActive,
     netWorth,
     islandId = "sunlit_main",
+    freshSupplyActive = false,
   } = params;
   const weatherDef = WEATHERS[weather] || WEATHERS.sunny;
   const reachableRoads = computeReachableRoadSet(grid, landTier);
@@ -199,25 +211,20 @@ export function computeTownAnalysis(params: {
         comboTags.push("潮流商圈 +25%");
       }
 
-      // Island-specific signature specialty bonus
+      // Island-specific building architectural trait bonus!
+      const trait = getIslandBuildingTrait(islandId, cell.kind);
+      if (trait.bonusPct > 0) {
+        comboBonus += trait.bonusPct / 100;
+        comboTags.push(trait.bonusTag);
+      }
+
+      // Fresh seafood supply from deep-sea fishing boosts dining shops!
       if (
-        islandId === "sunlit_main" &&
-        (cell.kind === "cafe" || cell.kind === "bookstore")
+        freshSupplyActive &&
+        (cell.kind === "ramen" || cell.kind === "cafe" || cell.kind === "bakery")
       ) {
         comboBonus += 0.15;
-        comboTags.push("晴空文艺 +15%");
-      } else if (
-        islandId === "sakura_onsen" &&
-        (cell.kind === "ramen" || cell.kind === "bakery" || cell.kind === "cafe")
-      ) {
-        comboBonus += 0.25;
-        comboTags.push("樱宴美食 +25%");
-      } else if (
-        islandId === "golden_harbor" &&
-        (cell.kind === "boutique" || cell.kind === "cinema")
-      ) {
-        comboBonus += 0.3;
-        comboTags.push("旗舰港湾 +30%");
+        comboTags.push("鲜鱼直供 +15%");
       }
     }
 
@@ -527,10 +534,27 @@ function getTownRow(db: ReturnType<typeof getDb>, userId: string) {
         islands_json?: string | null;
         motto?: string | null;
         liked_towns_json?: string | null;
+        fishing_json?: string | null;
       }
     | undefined;
   if (!town) throw new Error("未找到商店街存档");
   return town;
+}
+
+function parseFishingState(raw?: string | null): FishingState {
+  if (!raw) return createDefaultFishingState();
+  try {
+    const parsed = JSON.parse(raw) as Partial<FishingState>;
+    return {
+      ...createDefaultFishingState(),
+      ...parsed,
+      discoveredSpecies: Array.isArray(parsed.discoveredSpecies)
+        ? parsed.discoveredSpecies
+        : [],
+    };
+  } catch {
+    return createDefaultFishingState();
+  }
 }
 
 function evaluateMilestones(
@@ -604,6 +628,8 @@ export function getFullGameSnapshot(userId: string) {
 
   const town = getTownRow(db, userId);
   const { activeIsland, islands } = parseTownIslands(town);
+  const fishing = parseFishingState(town.fishing_json);
+  const freshSupplyActive = fishing.freshSupplyUntilDay >= town.day;
   const grid = islands[activeIsland]!.grid;
   const analysis = computeTownAnalysis({
     grid,
@@ -613,10 +639,15 @@ export function getFullGameSnapshot(userId: string) {
     festivalActive: Boolean(town.festival_active),
     netWorth: town.net_worth,
     islandId: activeIsland,
+    freshSupplyActive,
   });
 
   const islandSummaries = ISLAND_ORDER.map((id) => {
     const st = islands[id];
+    const prevId = getPreviousIslandId(id);
+    const prevCleared = prevId ? getIslandClearProgress(islands[prevId]).cleared : true;
+    const prevName = prevId ? islands[prevId]?.name || ISLANDS[prevId].name : null;
+
     if (!st) {
       return {
         id,
@@ -624,7 +655,12 @@ export function getFullGameSnapshot(userId: string) {
         unlocked: false,
         landTier: 0,
         shopCount: 0,
+        buildingCount: 0,
+        cleared: false,
+        canUnlock: prevCleared,
+        prereqIslandName: prevName,
         projectedProfit: 0,
+        grid: [],
       };
     }
     const islAnalysis =
@@ -638,14 +674,21 @@ export function getFullGameSnapshot(userId: string) {
             festivalActive: Boolean(town.festival_active),
             netWorth: town.net_worth,
             islandId: id,
+            freshSupplyActive,
           });
+    const clearProg = getIslandClearProgress(st);
     return {
       id,
       name: st.name || ISLANDS[id].name,
       unlocked: true,
       landTier: st.landTier,
       shopCount: islAnalysis.connectedShops,
+      buildingCount: clearProg.buildingCount,
+      cleared: clearProg.cleared,
+      canUnlock: false,
+      prereqIslandName: prevName,
       projectedProfit: islAnalysis.totalExpectedProfit,
+      grid: st.grid,
     };
   });
 
@@ -702,6 +745,7 @@ export function getFullGameSnapshot(userId: string) {
       motto: town.motto || "海风晴空，好店常开！",
       activeIsland,
       islands: islandSummaries,
+      fishing,
       likedTownsToday,
       day: town.day,
       cash: Math.round(town.cash),
@@ -1528,6 +1572,18 @@ export function unlockIsland(
     throw new Error(`「${spec.name}」已经开发开放，直接登岛即可`);
   }
 
+  // Sequential archipelago clearing rule: previous island must be fully cleared first!
+  const prevId = getPreviousIslandId(islandId);
+  if (prevId) {
+    const prog = getIslandClearProgress(checkIslands[prevId]);
+    if (!prog.cleared) {
+      const prevName = checkIslands[prevId]?.name || ISLANDS[prevId].name;
+      throw new Error(
+        `请先打通上一座岛屿「${prevName}」（需扩建满 10×10 且建成 ≥ ${prog.requiredBuildings} 座建筑，当前 ${prog.landTier === 2 ? "10×10 已满" : "未扩满"} · 建筑 ${prog.buildingCount}/${prog.requiredBuildings}）`
+      );
+    }
+  }
+
   if (useCredits && spec.unlockCredits > 0) {
     spendUserCredits({
       userId,
@@ -1764,5 +1820,174 @@ export function likeRivalTown(userId: string, targetKey: string) {
       now
     );
     return { rewardCash, likedCount: liked.length };
+  });
+}
+
+// ==========================================
+// Deep-Sea Fishing Business Actions
+// ==========================================
+
+export function dispatchFishingVoyage(userId: string, groundId: FishingGroundId) {
+  const ground = FISHING_GROUNDS.find((g) => g.id === groundId);
+  if (!ground) throw new Error("未知渔场");
+
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const fishing = parseFishingState(town.fishing_json);
+    if (fishing.activeVoyage) {
+      throw new Error("渔船正在海上捕捞中，请等待返航或先起网收鱼");
+    }
+    if (fishing.boatLevel < ground.minBoatLevel) {
+      throw new Error(
+        `前往「${ground.name}」需要渔船达到 Lv.${ground.minBoatLevel}，请先升级渔船`
+      );
+    }
+    if (town.cash < ground.costCash) {
+      throw new Error(`资金不足，本次出海补给需 ¥${ground.costCash}`);
+    }
+
+    const nowMs = Date.now();
+    const durationMs = getFishingVoyageDurationMs(ground.id, fishing.boatLevel);
+    fishing.activeVoyage = {
+      groundId: ground.id,
+      startedAt: nowMs,
+      endsAt: nowMs + durationMs,
+      cost: ground.costCash,
+    };
+
+    const { activeIsland, islands } = parseTownIslands(town);
+    const grid = islands[activeIsland]!.grid;
+    const newCash = town.cash - ground.costCash;
+    const nowIso = new Date().toISOString();
+
+    db.prepare(
+      "UPDATE towns SET cash = ?, fishing_json = ?, net_worth = ?, updated_at = ? WHERE id = ?"
+    ).run(
+      newCash,
+      JSON.stringify(fishing),
+      calculateNetWorth(grid, town.land_tier, newCash, islands, activeIsland),
+      nowIso,
+      town.id
+    );
+    db.prepare(
+      "INSERT INTO action_logs (id, town_id, day, type, summary, delta_cash, created_at) VALUES (?, ?, ?, 'fishing', ?, ?, ?)"
+    ).run(
+      `log_${crypto.randomBytes(6).toString("hex")}`,
+      town.id,
+      town.day,
+      `派出渔船前往「${ground.name}」出海捕鱼（航程 ${Math.round(durationMs / 1000)} 秒）`,
+      -ground.costCash,
+      nowIso
+    );
+
+    return { voyage: fishing.activeVoyage, groundName: ground.name };
+  });
+}
+
+export function claimFishingHaul(userId: string) {
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const fishing = parseFishingState(town.fishing_json);
+    if (!fishing.activeVoyage) {
+      throw new Error("当前没有返航的渔船可收网");
+    }
+    const nowMs = Date.now();
+    if (nowMs + 800 < fishing.activeVoyage.endsAt) {
+      const remain = Math.ceil((fishing.activeVoyage.endsAt - nowMs) / 1000);
+      throw new Error(`渔船仍在海上作业，还需约 ${remain} 秒返航`);
+    }
+
+    const ground =
+      FISHING_GROUNDS.find((g) => g.id === fishing.activeVoyage!.groundId) ||
+      FISHING_GROUNDS[0];
+    const haul = rollFishingHaul(ground.id, fishing.boatLevel);
+    const discovered = new Set(fishing.discoveredSpecies);
+    for (const it of haul.items) discovered.add(it.speciesId);
+
+    fishing.activeVoyage = null;
+    fishing.totalTrips += 1;
+    fishing.totalEarned += haul.totalValue;
+    fishing.freshSupplyUntilDay = town.day + 1;
+    fishing.discoveredSpecies = Array.from(discovered);
+    fishing.lastCatch = {
+      groundName: ground.name,
+      items: haul.items,
+      totalValue: haul.totalValue,
+      repBonus: haul.repBonus,
+      claimedAt: nowMs,
+    };
+
+    const { activeIsland, islands } = parseTownIslands(town);
+    const grid = islands[activeIsland]!.grid;
+    const newCash = town.cash + haul.totalValue;
+    const newRep = Math.min(100, town.reputation + haul.repBonus);
+    const nowIso = new Date().toISOString();
+
+    db.prepare(
+      "UPDATE towns SET cash = ?, reputation = ?, fishing_json = ?, net_worth = ?, updated_at = ? WHERE id = ?"
+    ).run(
+      newCash,
+      newRep,
+      JSON.stringify(fishing),
+      calculateNetWorth(grid, town.land_tier, newCash, islands, activeIsland),
+      nowIso,
+      town.id
+    );
+    db.prepare(
+      "INSERT INTO action_logs (id, town_id, day, type, summary, delta_cash, created_at) VALUES (?, ?, ?, 'fishing', ?, ?, ?)"
+    ).run(
+      `log_${crypto.randomBytes(6).toString("hex")}`,
+      town.id,
+      town.day,
+      `「${ground.name}」满载归港！渔获售得 +¥${haul.totalValue}，全岛餐饮获得「鲜鱼直供 +15%」`,
+      haul.totalValue,
+      nowIso
+    );
+
+    return { haul: fishing.lastCatch };
+  });
+}
+
+export function upgradeFishingBoat(userId: string) {
+  return withTransaction((db) => {
+    const town = getTownRow(db, userId);
+    const fishing = parseFishingState(town.fishing_json);
+    if (fishing.boatLevel >= FISHING_BOAT_LEVELS.length) {
+      throw new Error("你的远洋捕鱼舰队已达最高等级 Lv.5！");
+    }
+    const nextSpec = FISHING_BOAT_LEVELS[fishing.boatLevel];
+    if (town.cash < nextSpec.upgradeCost) {
+      throw new Error(
+        `资金不足，升级至「${nextSpec.name}」需要 ¥${nextSpec.upgradeCost}`
+      );
+    }
+
+    fishing.boatLevel = nextSpec.level;
+    const { activeIsland, islands } = parseTownIslands(town);
+    const grid = islands[activeIsland]!.grid;
+    const newCash = town.cash - nextSpec.upgradeCost;
+    const nowIso = new Date().toISOString();
+
+    db.prepare(
+      "UPDATE towns SET cash = ?, fishing_json = ?, net_worth = ?, updated_at = ? WHERE id = ?"
+    ).run(
+      newCash,
+      JSON.stringify(fishing),
+      calculateNetWorth(grid, town.land_tier, newCash, islands, activeIsland),
+      nowIso,
+      town.id
+    );
+    db.prepare(
+      "INSERT INTO action_logs (id, town_id, day, type, summary, delta_cash, created_at) VALUES (?, ?, ?, 'fishing', ?, ?, ?)"
+    ).run(
+      `log_${crypto.randomBytes(6).toString("hex")}`,
+      town.id,
+      town.day,
+      `船坞升级渔船至 Lv.${nextSpec.level}「${nextSpec.name}」`,
+      -nextSpec.upgradeCost,
+      nowIso
+    );
+
+    return { boatLevel: nextSpec.level, boatName: nextSpec.name };
   });
 }

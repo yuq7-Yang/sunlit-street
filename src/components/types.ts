@@ -1,5 +1,6 @@
 import type {
   CellState,
+  FishingState,
   IslandId,
   PricingTier,
   TileKind,
@@ -34,7 +35,12 @@ export interface IslandSummaryDTO {
   unlocked: boolean;
   landTier: number;
   shopCount: number;
+  buildingCount: number;
+  cleared: boolean;
+  canUnlock: boolean;
+  prereqIslandName: string | null;
   projectedProfit: number;
+  grid: CellState[];
 }
 
 export interface TownDTO {
@@ -43,6 +49,7 @@ export interface TownDTO {
   motto: string;
   activeIsland: IslandId;
   islands: IslandSummaryDTO[];
+  fishing: FishingState;
   likedTownsToday: string[];
   day: number;
   cash: number;

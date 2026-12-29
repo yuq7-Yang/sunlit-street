@@ -7,8 +7,9 @@ import {
   Building2,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
-  Compass,
   Eye,
   EyeOff,
   FastForward,
@@ -24,6 +25,7 @@ import {
   RotateCcw,
   ScrollText,
   ShieldCheck,
+  Ship,
   Sparkles,
   Star,
   Store,
@@ -44,6 +46,9 @@ import {
   CREDIT_SERVICES,
   getBuildingStageName,
   getDemolishRefund,
+  getIslandBuildingTrait,
+  ISLAND_CLEAR_REQUIREMENTS,
+  ISLANDS,
   LAND_TIERS,
   LEVEL_VISUAL_PREVIEW,
   MILESTONES,
@@ -52,7 +57,7 @@ import {
   TOWN_THEMES,
   WEATHERS,
   ZONE_TABS,
-  type IslandId,
+  type FishingGroundId,
   type PricingTier,
   type TileKind,
   type TownThemeId,
@@ -79,7 +84,7 @@ import {
 import { TownThumbIcon } from "@/components/TownThumbIcon";
 import { TownGuideTour } from "@/components/TownGuideTour";
 import { ShopOverviewModal } from "@/components/ShopOverviewModal";
-import { IslandHubModal } from "@/components/IslandHubModal";
+import { FishingModal } from "@/components/FishingModal";
 import type { DayReportDTO } from "@/components/types";
 import { sfx } from "@/lib/sfx";
 
@@ -91,7 +96,7 @@ type OverlayDrawer =
   | "expand"
   | "account"
   | "shops"
-  | "islands";
+  | "fishing";
 
 const ACHIEVEMENT_LIST: { id: TapAchievementKey; title: string; desc: string }[] = [
   { id: "ms_shops_5", title: "初露锋芒", desc: "在步行街旁开满 5 家营业店铺" },
@@ -146,10 +151,12 @@ export function H5GameApp() {
   const [fxBatch, setFxBatch] = useState<TownFxEvent[]>([]);
   const [topCollapsed, setTopCollapsed] = useState<boolean>(false);
   const [dockCollapsed, setDockCollapsed] = useState<boolean>(false);
+  const [leftCollapsed, setLeftCollapsed] = useState<boolean>(false);
   const [dockZone, setDockZone] = useState<"全部" | ZoneCategory>("全部");
   const [showShopHud, setShowShopHud] = useState<boolean>(true);
   const [rushWaveTick, setRushWaveTick] = useState<number>(0);
   const [bellCooldown, setBellCooldown] = useState<number>(0);
+  const [fishingNow, setFishingNow] = useState<number>(() => Date.now());
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => {
     try {
       const acc = taptapBridge.getActiveAccount();
@@ -161,6 +168,12 @@ export function H5GameApp() {
   });
   const [tutorialStep, setTutorialStep] = useState<number>(0);
   const [hasInspectedShop, setHasInspectedShop] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (!save.fishing?.activeVoyage) return;
+    const timer = window.setInterval(() => setFishingNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [save.fishing?.activeVoyage]);
 
   const fxCounterRef = useRef(1);
   const sessionStartRef = useRef(0);
@@ -625,12 +638,29 @@ export function H5GameApp() {
         }}
         onShopSale={handleShopSale}
         onInteractEntity={handleInteractEntity}
-        onSelectNeighborIsland={(islandId, unlocked) => {
+        onOpenFishing={() => {
+          sfx.click();
+          setDrawer("fishing");
+        }}
+        onSelectNeighborIsland={(islandId, unlocked, canUnlock) => {
           sfx.cycle();
           if (unlocked) {
-            runAction({ action: "switch_island", islandId });
+            if (islandId !== town.activeIsland) {
+              runAction({ action: "switch_island", islandId });
+            }
+          } else if (canUnlock) {
+            runAction({
+              action: "unlock_island",
+              islandId,
+              useCredits: false,
+            });
           } else {
-            setDrawer("islands");
+            const targetSummary = town.islands.find((i) => i.id === islandId);
+            const prevName = targetSummary?.prereqIslandName || "上一座岛屿";
+            setToast({
+              type: "err",
+              text: `「${ISLANDS[islandId].name}」待开辟：请先打通「${prevName}」（扩建满 10×10 且建成 ≥ ${ISLAND_CLEAR_REQUIREMENTS.minBuildings} 座建筑）！`,
+            });
           }
         }}
         onRequestExpand={() => {
@@ -641,6 +671,7 @@ export function H5GameApp() {
         onMapInteract={() => {
           setTopCollapsed(true);
           setDockCollapsed(true);
+          setLeftCollapsed(true);
         }}
         showShopHud={showShopHud}
       />
@@ -958,101 +989,156 @@ export function H5GameApp() {
         onClose={closeTutorial}
       />
 
-      {/* BORDERLESS FLOATING LEFT SIDEBAR */}
-      <aside className="fixed left-2.5 top-1/2 z-20 flex -translate-y-1/2 flex-col gap-2.5">
-        <button
-          onClick={() => {
-            sfx.click();
-            setDrawer("islands");
-          }}
-          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#0369A1] transition hover:scale-110 active:scale-95"
-        >
-          <Compass className="h-5 w-5 text-[#0284C7] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            群岛{town.islands.filter((i) => i.unlocked).length}/3
-          </span>
-        </button>
+      {/* COLLAPSIBLE BORDERLESS FLOATING LEFT SIDEBAR */}
+      {(() => {
+        const voy = town.fishing?.activeVoyage;
+        const fishReady = Boolean(voy && fishingNow >= voy.endsAt);
+        const fishRemain = voy
+          ? Math.max(0, Math.ceil((voy.endsAt - fishingNow) / 1000))
+          : 0;
+        return (
+          <aside className="fixed left-2.5 top-1/2 z-20 flex -translate-y-1/2 flex-col items-start gap-2.5">
+            {!leftCollapsed ? (
+              <>
+                <button
+                  onClick={() => {
+                    sfx.click();
+                    setDrawer("fishing");
+                  }}
+                  className={`relative flex flex-col items-center gap-0.5 px-1.5 py-1 transition hover:scale-110 active:scale-95 ${
+                    fishReady ? "text-[#B45309]" : "text-[#0369A1]"
+                  }`}
+                >
+                  {fishReady && (
+                    <span className="absolute right-0.5 top-0.5 h-2.5 w-2.5 animate-ping rounded-full bg-amber-400" />
+                  )}
+                  <Ship
+                    className={`h-5 w-5 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${
+                      fishReady ? "text-amber-500" : "text-[#0284C7]"
+                    }`}
+                  />
+                  <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    {fishReady
+                      ? "收鱼!"
+                      : voy
+                      ? `捕鱼${fishRemain}s`
+                      : "出海捕鱼"}
+                  </span>
+                </button>
 
-        <button
-          disabled={bellCooldown > 0}
-          onClick={handleRingBell}
-          className={`flex flex-col items-center gap-0.5 px-1.5 py-1 transition ${
-            bellCooldown > 0
-              ? "text-[#7D6D5E] opacity-75"
-              : "text-[#B45309] hover:scale-110 active:scale-95"
-          }`}
-        >
-          <BellRing
-            className={`h-5 w-5 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${
-              bellCooldown > 0 ? "text-[#9C8D7E]" : "text-amber-600"
-            }`}
-          />
-          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            {bellCooldown > 0 ? `${bellCooldown}s` : "摇铃"}
-          </span>
-        </button>
+                <button
+                  disabled={bellCooldown > 0}
+                  onClick={handleRingBell}
+                  className={`flex flex-col items-center gap-0.5 px-1.5 py-1 transition ${
+                    bellCooldown > 0
+                      ? "text-[#7D6D5E] opacity-75"
+                      : "text-[#B45309] hover:scale-110 active:scale-95"
+                  }`}
+                >
+                  <BellRing
+                    className={`h-5 w-5 drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)] ${
+                      bellCooldown > 0 ? "text-[#9C8D7E]" : "text-amber-600"
+                    }`}
+                  />
+                  <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    {bellCooldown > 0 ? `${bellCooldown}s` : "摇铃"}
+                  </span>
+                </button>
 
-        <button
-          onClick={() => {
-            sfx.click();
-            setDrawer("shops");
-          }}
-          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
-        >
-          <Building2 className="h-5 w-5 text-[#2563EB] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            店铺账
-          </span>
-        </button>
+                <button
+                  onClick={() => {
+                    sfx.click();
+                    setDrawer("shops");
+                  }}
+                  className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
+                >
+                  <Building2 className="h-5 w-5 text-[#2563EB] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                  <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    店铺账
+                  </span>
+                </button>
 
-        <button
-          onClick={() => {
-            sfx.click();
-            setDrawer("festival");
-          }}
-          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
-        >
-          <Store className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            庆典阁
-          </span>
-        </button>
+                <button
+                  onClick={() => {
+                    sfx.click();
+                    setDrawer("festival");
+                  }}
+                  className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
+                >
+                  <Store className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                  <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    庆典阁
+                  </span>
+                </button>
 
-        {nextLandTier && (
-          <button
-            onClick={() => {
-              sfx.click();
-              setDrawer("expand");
-            }}
-            className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#166534] transition hover:scale-110 active:scale-95"
-          >
-            <Plus className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-            <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-              扩地块
-            </span>
-          </button>
-        )}
+                {nextLandTier && (
+                  <button
+                    onClick={() => {
+                      sfx.click();
+                      setDrawer("expand");
+                    }}
+                    className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#166534] transition hover:scale-110 active:scale-95"
+                  >
+                    <Plus className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                    <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                      扩地块
+                    </span>
+                  </button>
+                )}
 
-        <button
-          onClick={handleOpenLeaderboard}
-          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
-        >
-          <Award className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            名街榜
-          </span>
-        </button>
+                <button
+                  onClick={handleOpenLeaderboard}
+                  className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
+                >
+                  <Award className="h-5 w-5 text-[#15803D] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                  <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    名街榜
+                  </span>
+                </button>
 
-        <button
-          onClick={handleOpenAchievements}
-          className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
-        >
-          <Trophy className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
-          <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
-            成就
-          </span>
-        </button>
-      </aside>
+                <button
+                  onClick={handleOpenAchievements}
+                  className="flex flex-col items-center gap-0.5 px-1.5 py-1 text-[#2D2218] transition hover:scale-110 active:scale-95"
+                >
+                  <Trophy className="h-5 w-5 text-[#D97706] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                  <span className="text-[10.5px] font-black [text-shadow:0_1px_4px_rgba(255,255,255,0.98),0_0_8px_rgba(255,255,255,0.9)]">
+                    成就
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.click();
+                    setLeftCollapsed(true);
+                  }}
+                  className="mt-0.5 flex items-center gap-0.5 px-1 py-0.5 text-[10px] font-black text-[#5B4D40] [text-shadow:0_1px_4px_rgba(255,255,255,0.96)]"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  收起
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.click();
+                  setLeftCollapsed(false);
+                }}
+                className="relative flex flex-col items-center gap-0.5 px-1 py-1 text-[#2D2218] [text-shadow:0_1px_4px_rgba(255,255,255,0.98)]"
+              >
+                {fishReady && (
+                  <span className="absolute right-0 top-0 h-2.5 w-2.5 animate-ping rounded-full bg-amber-400" />
+                )}
+                <ChevronRight className="h-5 w-5 text-[#0369A1] drop-shadow-[0_2px_4px_rgba(255,255,255,0.95)]" />
+                <span className="text-[10px] font-black">
+                  {fishReady ? "收鱼" : "业务"}
+                </span>
+              </button>
+            )}
+          </aside>
+        );
+      })()}
 
       {/* DAILY RECEIPT */}
       {dayReceipt && !inspectedCell?.kind && (
@@ -1427,6 +1513,7 @@ export function H5GameApp() {
             <div className="pointer-events-auto flex max-w-full items-center gap-1.5 overflow-x-auto rounded-2xl bg-[#FFFBF2]/68 px-2.5 py-1.5 shadow-[0_10px_28px_rgba(24,20,16,0.14)] backdrop-blur-md">
               {dockKinds.map((kind) => {
                 const def = TILES[kind];
+                const trait = getIslandBuildingTrait(town.activeIsland, kind);
                 const isArmed = armedKind === kind;
                 const affordable = town.cash >= def.buildCost;
                 return (
@@ -1450,7 +1537,7 @@ export function H5GameApp() {
                   >
                     <TownThumbIcon kind={kind} size={46} />
                     <span className="mt-0.5 truncate text-[10.5px] font-black text-[#2D2218]">
-                      {def.shortName}
+                      {trait.shortName}
                     </span>
                     <span
                       className={`font-mono text-[10px] font-extrabold ${
@@ -1805,18 +1892,15 @@ export function H5GameApp() {
         </div>
       )}
 
-      {drawer === "islands" && (
-        <IslandHubModal
+      {drawer === "fishing" && (
+        <FishingModal
           town={town}
-          festivalTokens={save.festivalTokens}
-          onSwitchIsland={(islandId: IslandId) =>
-            runAction({ action: "switch_island", islandId })
+          onDispatch={(groundId: FishingGroundId) =>
+            runAction({ action: "dispatch_fishing", groundId })
           }
-          onUnlockIsland={(islandId: IslandId, useCredits: boolean) =>
-            runAction({ action: "unlock_island", islandId, useCredits })
-          }
-          onUpdateProfile={(name: string, motto: string) =>
-            runAction({ action: "update_town_profile", name, motto })
+          onClaim={() => runAction({ action: "claim_fishing" })}
+          onUpgradeBoat={() =>
+            runAction({ action: "upgrade_fishing_boat" })
           }
           onClose={() => setDrawer(null)}
         />

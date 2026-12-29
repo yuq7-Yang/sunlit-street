@@ -668,3 +668,644 @@ export interface TownEvent {
   description: string;
   choices: TownEventChoice[];
 }
+
+// ==========================================
+// Sequential Island Clearing Progression
+// ==========================================
+
+export const ISLAND_CLEAR_REQUIREMENTS = {
+  minLandTier: 2, // Full 10x10 island opened
+  minBuildings: 8, // At least 8 non-road, non-station buildings built
+} as const;
+
+export function getPreviousIslandId(islandId: IslandId): IslandId | null {
+  const idx = ISLAND_ORDER.indexOf(islandId);
+  return idx > 0 ? ISLAND_ORDER[idx - 1] : null;
+}
+
+export function countIslandBuildings(grid: CellState[]): number {
+  return grid.filter(
+    (c) => Boolean(c.kind && c.kind !== "road" && c.kind !== "station" && c.level > 0)
+  ).length;
+}
+
+export function getIslandClearProgress(island: IslandState | undefined): {
+  cleared: boolean;
+  landTier: number;
+  requiredLandTier: number;
+  buildingCount: number;
+  requiredBuildings: number;
+} {
+  if (!island) {
+    return {
+      cleared: false,
+      landTier: 0,
+      requiredLandTier: ISLAND_CLEAR_REQUIREMENTS.minLandTier,
+      buildingCount: 0,
+      requiredBuildings: ISLAND_CLEAR_REQUIREMENTS.minBuildings,
+    };
+  }
+  const buildingCount = countIslandBuildings(island.grid);
+  const cleared =
+    island.landTier >= ISLAND_CLEAR_REQUIREMENTS.minLandTier &&
+    buildingCount >= ISLAND_CLEAR_REQUIREMENTS.minBuildings;
+  return {
+    cleared,
+    landTier: island.landTier,
+    requiredLandTier: ISLAND_CLEAR_REQUIREMENTS.minLandTier,
+    buildingCount,
+    requiredBuildings: ISLAND_CLEAR_REQUIREMENTS.minBuildings,
+  };
+}
+
+// ==========================================
+// Island-Specific Architectural Characteristics for Every Building
+// ==========================================
+
+export interface IslandBuildingTrait {
+  localName: string;
+  shortName: string;
+  specialty: string;
+  bonusPct: number;
+  bonusTag: string;
+  accentColor: string;
+}
+
+export const ISLAND_BUILDING_TRAITS: Record<
+  IslandId,
+  Record<TileKind, IslandBuildingTrait>
+> = {
+  sunlit_main: {
+    road: {
+      localName: "晴空白石步行街",
+      shortName: "白石步街",
+      specialty: "海滨淡彩花岗岩铺装，清爽明亮",
+      bonusPct: 0,
+      bonusTag: "海滨白石道",
+      accentColor: "#0EA5E9",
+    },
+    station: {
+      localName: "晴空海滨巴士站",
+      shortName: "海滨车站",
+      specialty: "蓝白海风遮棚与阳光候车广场",
+      bonusPct: 0,
+      bonusTag: "晴空门户",
+      accentColor: "#0284C7",
+    },
+    villa: {
+      localName: "白墙海景洋房",
+      shortName: "海景洋房",
+      specialty: "蔚蓝窗框与海风天竺葵阳台，稳定常客源",
+      bonusPct: 0,
+      bonusTag: "晴空海景居",
+      accentColor: "#0284C7",
+    },
+    cafe: {
+      localName: "海风海盐咖啡馆",
+      shortName: "海盐咖啡",
+      specialty: "招牌蓝天海盐拿铁，露天海风座人气旺",
+      bonusPct: 12,
+      bonusTag: "海盐特调 +12%",
+      accentColor: "#0EA5E9",
+    },
+    bakery: {
+      localName: "阳光麦香烘焙屋",
+      shortName: "阳光烘焙",
+      specialty: "海盐碱水结与现烤可颂，飘香整条街",
+      bonusPct: 8,
+      bonusTag: "海盐现烤 +8%",
+      accentColor: "#D97706",
+    },
+    ramen: {
+      localName: "渔港鲜鱼拉面屋",
+      shortName: "鲜鱼拉面",
+      specialty: "每日渔船直供海鱼清汤，鲜掉眉毛",
+      bonusPct: 10,
+      bonusTag: "海港鲜汤 +10%",
+      accentColor: "#0369A1",
+    },
+    bookstore: {
+      localName: "蔚蓝灯塔书屋",
+      shortName: "灯塔书屋",
+      specialty: "海岛明信片与航海绘本，文艺打卡地",
+      bonusPct: 12,
+      bonusTag: "海岛文创 +12%",
+      accentColor: "#0284C7",
+    },
+    park: {
+      localName: "晴空喷泉广场",
+      shortName: "晴空广场",
+      specialty: "白色大理石海鸥喷泉，街区休闲核心",
+      bonusPct: 0,
+      bonusTag: "海风喷泉",
+      accentColor: "#16A34A",
+    },
+    boutique: {
+      localName: "海风度假选物馆",
+      shortName: "海风选物",
+      specialty: "草编帽与蓝白亚麻度假穿搭，游客必买",
+      bonusPct: 8,
+      bonusTag: "海岛潮品 +8%",
+      accentColor: "#0284C7",
+    },
+    cinema: {
+      localName: "海滨复古影院",
+      shortName: "海滨影院",
+      specialty: "夏日经典海洋电影季，清凉避暑好去处",
+      bonusPct: 8,
+      bonusTag: "夏日影展 +8%",
+      accentColor: "#2563EB",
+    },
+    onsen: {
+      localName: "海盐水疗汤屋",
+      shortName: "海盐水疗",
+      specialty: "天然海盐矿物泡池，面向蔚蓝海平线",
+      bonusPct: 10,
+      bonusTag: "海盐水疗 +10%",
+      accentColor: "#0EA5E9",
+    },
+    ferris: {
+      localName: "碧海晴空摩天轮",
+      shortName: "晴空摩天轮",
+      specialty: "纯白海景轿厢，360° 俯瞰晴空群岛",
+      bonusPct: 12,
+      bonusTag: "碧海全景 +12%",
+      accentColor: "#0284C7",
+    },
+    monument: {
+      localName: "晴空航海钟楼",
+      shortName: "航海钟楼",
+      specialty: "整点奏响海风钟声，群岛旗舰起点地标",
+      bonusPct: 0,
+      bonusTag: "航海钟声",
+      accentColor: "#D97706",
+    },
+  },
+  sakura_onsen: {
+    road: {
+      localName: "樱瓣青石参道",
+      shortName: "樱石参道",
+      specialty: "京都青石板撒满粉樱花瓣与竹边石灯",
+      bonusPct: 0,
+      bonusTag: "京都参道",
+      accentColor: "#EC4899",
+    },
+    station: {
+      localName: "樱花岚电驿站",
+      shortName: "樱花驿站",
+      specialty: "朱红廊柱与粉樱木棚，和风观光起点",
+      bonusPct: 0,
+      bonusTag: "樱岚驿站",
+      accentColor: "#DB2777",
+    },
+    villa: {
+      localName: "和风樱庭町屋",
+      shortName: "樱庭町屋",
+      specialty: "木格障子与枯山水庭院，常客钟爱温泉慢生活",
+      bonusPct: 0,
+      bonusTag: "京都町屋",
+      accentColor: "#EC4899",
+    },
+    cafe: {
+      localName: "京都樱花抹茶寮",
+      shortName: "樱花茶寮",
+      specialty: "宇治手打抹茶配樱花羊羹，高口碑高客单",
+      bonusPct: 16,
+      bonusTag: "樱花茶道 +16%",
+      accentColor: "#EC4899",
+    },
+    bakery: {
+      localName: "樱饼和果子工坊",
+      shortName: "和果子坊",
+      specialty: "现蒸盐渍樱饼与抹茶生吐司，伴手礼爆款",
+      bonusPct: 16,
+      bonusTag: "和风伴手礼 +16%",
+      accentColor: "#F43F5E",
+    },
+    ramen: {
+      localName: "汤泉柚子拉面馆",
+      shortName: "柚子拉面",
+      specialty: "秘制温泉流心蛋配清香柚子盐豚骨汤",
+      bonusPct: 18,
+      bonusTag: "温泉柚子汤 +18%",
+      accentColor: "#E11D48",
+    },
+    bookstore: {
+      localName: "浮世绘纸伞书庵",
+      shortName: "和风书庵",
+      specialty: "手账和纸、浮世绘画册与竹林茶席阅读",
+      bonusPct: 12,
+      bonusTag: "和纸雅集 +12%",
+      accentColor: "#BE185D",
+    },
+    park: {
+      localName: "垂樱枯山水庭园",
+      shortName: "垂樱庭园",
+      specialty: "满树垂樱配石灯笼锦鲤池，治愈氛围拉满",
+      bonusPct: 0,
+      bonusTag: "垂樱枯山水",
+      accentColor: "#EC4899",
+    },
+    boutique: {
+      localName: "京友禅和服吴服馆",
+      shortName: "和服吴服",
+      specialty: "限定樱花浴衣租赁与京都工艺漆器",
+      bonusPct: 14,
+      bonusTag: "浴衣打卡 +14%",
+      accentColor: "#DB2777",
+    },
+    cinema: {
+      localName: "昭和樱夜映画馆",
+      shortName: "樱夜映画",
+      specialty: "红灯笼复古映画厅，放映经典治愈物语",
+      bonusPct: 12,
+      bonusTag: "昭和映画 +12%",
+      accentColor: "#BE185D",
+    },
+    onsen: {
+      localName: "御神山秘境名汤",
+      shortName: "御神名汤",
+      specialty: "火山源头碳酸美肌温泉，本岛王牌吸金景点",
+      bonusPct: 24,
+      bonusTag: "火山源泉 +24%",
+      accentColor: "#EC4899",
+    },
+    ferris: {
+      localName: "粉樱夜览摩天轮",
+      shortName: "樱夜摩天轮",
+      specialty: "俯瞰漫山樱花雨与雾气氤氲的火山温泉谷",
+      bonusPct: 16,
+      bonusTag: "夜樱全景 +16%",
+      accentColor: "#F43F5E",
+    },
+    monument: {
+      localName: "樱花祈愿大钟阁",
+      shortName: "樱愿钟阁",
+      specialty: "朱红金顶祈愿阁，敲钟祈福客流云集",
+      bonusPct: 0,
+      bonusTag: "樱愿钟声",
+      accentColor: "#E11D48",
+    },
+  },
+  golden_harbor: {
+    road: {
+      localName: "黄金大理石港道",
+      shortName: "金石港道",
+      specialty: "地中海蜜金石灰石镶拼，映衬日落余晖",
+      bonusPct: 0,
+      bonusTag: "金石港道",
+      accentColor: "#D97706",
+    },
+    station: {
+      localName: "黄金游艇港驿站",
+      shortName: "港湾驿站",
+      specialty: "黄铜拱廊与夕阳游艇码头入口",
+      bonusPct: 0,
+      bonusTag: "游艇门户",
+      accentColor: "#B45309",
+    },
+    villa: {
+      localName: "阿马尔菲崖顶别墅",
+      shortName: "崖顶别墅",
+      specialty: "金红陶瓦露台与柠檬庭院，云集高端常客",
+      bonusPct: 0,
+      bonusTag: "崖顶豪邸",
+      accentColor: "#D97706",
+    },
+    cafe: {
+      localName: "日落意式浓缩吧",
+      shortName: "日落咖啡",
+      specialty: "西西里柑橘美式与夕阳海景露台",
+      bonusPct: 14,
+      bonusTag: "夕阳特调 +14%",
+      accentColor: "#D97706",
+    },
+    bakery: {
+      localName: "地中海石窑披萨坊",
+      shortName: "石窑烘焙",
+      specialty: "橄榄油佛卡夏与黄金柑橘派，香气扑鼻",
+      bonusPct: 14,
+      bonusTag: "石窑金烤 +14%",
+      accentColor: "#EA580C",
+    },
+    ramen: {
+      localName: "金枪鱼海鲜面馆",
+      shortName: "海鲜面馆",
+      specialty: "远洋蓝鳍金枪鱼与龙虾高汤，顶级高客单",
+      bonusPct: 18,
+      bonusTag: "远洋海鲜 +18%",
+      accentColor: "#D97706",
+    },
+    bookstore: {
+      localName: "大航海古籍画廊",
+      shortName: "航海画廊",
+      specialty: "限量古海图、油画与黄金港口典藏书店",
+      bonusPct: 14,
+      bonusTag: "典藏画廊 +14%",
+      accentColor: "#B45309",
+    },
+    park: {
+      localName: "橘子海柏树花园",
+      shortName: "柏树花园",
+      specialty: "托斯卡纳柏树与黄金夕阳雕塑喷泉",
+      bonusPct: 0,
+      bonusTag: "日落花苑",
+      accentColor: "#CA8A04",
+    },
+    boutique: {
+      localName: "黄金港免税旗舰店",
+      shortName: "港湾旗舰",
+      specialty: "珍珠珠宝与高定礼服，全群岛顶级奢华商圈",
+      bonusPct: 22,
+      bonusTag: "免税高定 +22%",
+      accentColor: "#D97706",
+    },
+    cinema: {
+      localName: "黄金港星光大剧院",
+      shortName: "星光剧院",
+      specialty: "红毯首映歌剧与海港露天巨幕，场场爆满",
+      bonusPct: 22,
+      bonusTag: "红毯首映 +22%",
+      accentColor: "#B45309",
+    },
+    onsen: {
+      localName: "罗马黄金海景浴场",
+      shortName: "黄金浴场",
+      specialty: "拱门大理石恒温海景浴池，贵族级度假体验",
+      bonusPct: 16,
+      bonusTag: "罗马海浴 +16%",
+      accentColor: "#D97706",
+    },
+    ferris: {
+      localName: "橘子海夕阳摩天轮",
+      shortName: "夕阳摩天轮",
+      specialty: "在漫天橘红晚霞中仰望灯塔与远洋船队",
+      bonusPct: 20,
+      bonusTag: "橘海晚霞 +20%",
+      accentColor: "#EA580C",
+    },
+    monument: {
+      localName: "黄金灯塔大钟楼",
+      shortName: "黄金钟楼",
+      specialty: "镀金穹顶指引远洋船队，商王荣耀象征",
+      bonusPct: 0,
+      bonusTag: "商王金穹",
+      accentColor: "#D97706",
+    },
+  },
+};
+
+export function getIslandBuildingTrait(
+  islandId: IslandId,
+  kind: TileKind
+): IslandBuildingTrait {
+  return (
+    ISLAND_BUILDING_TRAITS[islandId]?.[kind] ||
+    ISLAND_BUILDING_TRAITS.sunlit_main[kind]
+  );
+}
+
+// ==========================================
+// Deep-Sea Fishing Business System
+// ==========================================
+
+export type FishingGroundId = "nearshore" | "sakura_reef" | "deep_ocean";
+export type FishRarity = "普通" | "精品" | "珍稀" | "传说";
+
+export interface FishingGroundSpec {
+  id: FishingGroundId;
+  name: string;
+  subtitle: string;
+  costCash: number;
+  baseDurationSec: number;
+  minBoatLevel: number;
+  accentColor: string;
+  description: string;
+}
+
+export const FISHING_GROUNDS: FishingGroundSpec[] = [
+  {
+    id: "nearshore",
+    name: "晴空近海浅滩",
+    subtitle: "稳定盈利 · 新手首选",
+    costCash: 120,
+    baseDurationSec: 15,
+    minBoatLevel: 1,
+    accentColor: "#0EA5E9",
+    description: "风平浪静的珊瑚浅滩，捕获青花鱼、海鲈、晴空银鲳与海星贝壳。",
+  },
+  {
+    id: "sakura_reef",
+    name: "樱湾暖流深礁",
+    subtitle: "高价海味 · 需渔船 Lv.2",
+    costCash: 350,
+    baseDurationSec: 25,
+    minBoatLevel: 2,
+    accentColor: "#EC4899",
+    description: "樱花岛暖流交汇的珊瑚深礁，盛产真鲷、樱海甜虾与伊势龙虾。",
+  },
+  {
+    id: "deep_ocean",
+    name: "黄金远洋深海",
+    subtitle: "传说鱼王 · 需渔船 Lv.3",
+    costCash: 750,
+    baseDurationSec: 35,
+    minBoatLevel: 3,
+    accentColor: "#D97706",
+    description: "辽阔黄金远洋渔场，有机会满载蓝鳍金枪鱼王、深海帝王蟹与珍珠贝！",
+  },
+];
+
+export interface FishingBoatLevelSpec {
+  level: number;
+  name: string;
+  upgradeCost: number;
+  yieldMult: number;
+  rareBonusPct: number;
+  speedMult: number;
+  maxBoxes: number;
+}
+
+export const FISHING_BOAT_LEVELS: FishingBoatLevelSpec[] = [
+  {
+    level: 1,
+    name: "木质近海渔船",
+    upgradeCost: 0,
+    yieldMult: 1.0,
+    rareBonusPct: 0,
+    speedMult: 1.0,
+    maxBoxes: 3,
+  },
+  {
+    level: 2,
+    name: "晴空机动渔船",
+    upgradeCost: 1400,
+    yieldMult: 1.35,
+    rareBonusPct: 12,
+    speedMult: 1.15,
+    maxBoxes: 4,
+  },
+  {
+    level: 3,
+    name: "远洋冷冻拖网船",
+    upgradeCost: 3200,
+    yieldMult: 1.75,
+    rareBonusPct: 24,
+    speedMult: 1.3,
+    maxBoxes: 5,
+  },
+  {
+    level: 4,
+    name: "声呐旗舰捕鱼船",
+    upgradeCost: 6500,
+    yieldMult: 2.25,
+    rareBonusPct: 36,
+    speedMult: 1.5,
+    maxBoxes: 6,
+  },
+  {
+    level: 5,
+    name: "群岛黄金远洋舰队",
+    upgradeCost: 12000,
+    yieldMult: 2.9,
+    rareBonusPct: 50,
+    speedMult: 1.75,
+    maxBoxes: 7,
+  },
+];
+
+export interface FishSpeciesSpec {
+  id: string;
+  name: string;
+  emoji: string;
+  rarity: FishRarity;
+  basePrice: number;
+  grounds: FishingGroundId[];
+  note: string;
+}
+
+export const FISH_SPECIES: FishSpeciesSpec[] = [
+  { id: "mackerel", name: "晴空青花鱼", emoji: "🐟", rarity: "普通", basePrice: 85, grounds: ["nearshore"], note: "银光闪闪的近海常客，鲜美实惠" },
+  { id: "sea_bass", name: "碧湾海鲈鱼", emoji: "🐠", rarity: "普通", basePrice: 110, grounds: ["nearshore", "sakura_reef"], note: "肉质紧实鲜甜，面馆高汤绝配" },
+  { id: "clam_shell", name: "珊瑚彩贝", emoji: "🐚", rarity: "普通", basePrice: 95, grounds: ["nearshore"], note: "浅滩珍贝，适合伴手礼与海鲜汤" },
+  { id: "silver_pomfret", name: "晴空银鲳", emoji: "🐟", rarity: "精品", basePrice: 185, grounds: ["nearshore", "sakura_reef"], note: "阳光下泛着银辉的精品海鱼" },
+  { id: "sakura_shrimp", name: "樱海甜虾", emoji: "🦐", rarity: "精品", basePrice: 240, grounds: ["sakura_reef"], note: "粉嫩晶莹的樱湾名产甜虾" },
+  { id: "red_snapper", name: "樱湾真鲷", emoji: "🐡", rarity: "精品", basePrice: 295, grounds: ["nearshore", "sakura_reef"], note: "寓意吉祥的绯红海鲷，身价不菲" },
+  { id: "octopus", name: "礁岩大章鱼", emoji: "🐙", rarity: "精品", basePrice: 260, grounds: ["sakura_reef", "deep_ocean"], note: "弹性十足的网红海鲜摊招牌" },
+  { id: "ise_lobster", name: "伊势大龙虾", emoji: "🦞", rarity: "珍稀", basePrice: 540, grounds: ["sakura_reef", "deep_ocean"], note: "高端料理抢手货，一尾难求" },
+  { id: "pearl_oyster", name: "深海金珠贝", emoji: "🦪", rarity: "珍稀", basePrice: 620, grounds: ["sakura_reef", "deep_ocean"], note: "孕育温润天然海珠的稀世珍贝" },
+  { id: "king_crab", name: "黄金帝王蟹", emoji: "🦀", rarity: "珍稀", basePrice: 780, grounds: ["deep_ocean"], note: "远洋霸主，一上岸即被名店抢空" },
+  { id: "golden_marlin", name: "黄金旗鱼", emoji: "🦈", rarity: "传说", basePrice: 1280, grounds: ["deep_ocean"], note: "日落海面的疾风传说，鱼市拍卖冠军" },
+  { id: "bluefin_king", name: "蓝鳍金枪鱼王", emoji: "🐋", rarity: "传说", basePrice: 1680, grounds: ["deep_ocean"], note: "整片晴空群岛最传奇的远洋巨物！" },
+];
+
+export interface FishingCatchItem {
+  speciesId: string;
+  name: string;
+  emoji: string;
+  rarity: FishRarity;
+  count: number;
+  unitPrice: number;
+  totalValue: number;
+}
+
+export interface FishingVoyage {
+  groundId: FishingGroundId;
+  startedAt: number;
+  endsAt: number;
+  cost: number;
+}
+
+export interface FishingState {
+  boatLevel: number;
+  activeVoyage: FishingVoyage | null;
+  freshSupplyUntilDay: number;
+  totalTrips: number;
+  totalEarned: number;
+  discoveredSpecies: string[];
+  lastCatch: {
+    groundName: string;
+    items: FishingCatchItem[];
+    totalValue: number;
+    repBonus: number;
+    claimedAt: number;
+  } | null;
+}
+
+export function createDefaultFishingState(): FishingState {
+  return {
+    boatLevel: 1,
+    activeVoyage: null,
+    freshSupplyUntilDay: 0,
+    totalTrips: 0,
+    totalEarned: 0,
+    discoveredSpecies: [],
+    lastCatch: null,
+  };
+}
+
+export function getFishingVoyageDurationMs(
+  groundId: FishingGroundId,
+  boatLevel: number
+): number {
+  const ground = FISHING_GROUNDS.find((g) => g.id === groundId) || FISHING_GROUNDS[0];
+  const boat =
+    FISHING_BOAT_LEVELS[Math.max(0, Math.min(FISHING_BOAT_LEVELS.length - 1, boatLevel - 1))];
+  return Math.max(6000, Math.round((ground.baseDurationSec / boat.speedMult) * 1000));
+}
+
+export function rollFishingHaul(
+  groundId: FishingGroundId,
+  boatLevel: number
+): { items: FishingCatchItem[]; totalValue: number; repBonus: number } {
+  const boat =
+    FISHING_BOAT_LEVELS[Math.max(0, Math.min(FISHING_BOAT_LEVELS.length - 1, boatLevel - 1))];
+  const pool = FISH_SPECIES.filter((s) => s.grounds.includes(groundId));
+  const rareFactor = 1 + boat.rareBonusPct / 100;
+
+  const weightOf = (s: FishSpeciesSpec) => {
+    if (s.rarity === "普通") return 55;
+    if (s.rarity === "精品") return Math.round(30 * (1 + boat.rareBonusPct / 200));
+    if (s.rarity === "珍稀") return Math.round(13 * rareFactor);
+    return Math.round(5 * rareFactor); // 传说
+  };
+  const totalW = pool.reduce((sum, s) => sum + weightOf(s), 0);
+
+  const pickOne = (): FishSpeciesSpec => {
+    let roll = Math.random() * totalW;
+    for (const s of pool) {
+      roll -= weightOf(s);
+      if (roll <= 0) return s;
+    }
+    return pool[0];
+  };
+
+  const map = new Map<string, FishingCatchItem>();
+  const rolls = boat.maxBoxes;
+  for (let i = 0; i < rolls; i++) {
+    const sp = pickOne();
+    const unitPrice = Math.round(sp.basePrice * (0.92 + Math.random() * 0.22));
+    const cur = map.get(sp.id);
+    if (cur) {
+      cur.count += 1;
+      cur.totalValue = Math.round(cur.count * cur.unitPrice * boat.yieldMult);
+    } else {
+      map.set(sp.id, {
+        speciesId: sp.id,
+        name: sp.name,
+        emoji: sp.emoji,
+        rarity: sp.rarity,
+        count: 1,
+        unitPrice,
+        totalValue: Math.round(unitPrice * boat.yieldMult),
+      });
+    }
+  }
+
+  const items = Array.from(map.values()).sort((a, b) => b.totalValue - a.totalValue);
+  const totalValue = items.reduce((sum, it) => sum + it.totalValue, 0);
+  const hasLegend = items.some((it) => it.rarity === "传说");
+  const hasRare = items.some((it) => it.rarity === "珍稀");
+  const repBonus = hasLegend ? 3 : hasRare ? 2 : 1;
+  return { items, totalValue, repBonus };
+}

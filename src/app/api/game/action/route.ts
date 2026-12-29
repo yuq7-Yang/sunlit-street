@@ -2,9 +2,11 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import {
   buildOrUpgradeCell,
+  claimFishingHaul,
   claimInteractReward,
   collectLiveSales,
   demolishCell,
+  dispatchFishingVoyage,
   expandLand,
   getFullGameSnapshot,
   hireStaff,
@@ -20,8 +22,10 @@ import {
   unlockMonumentLandmark,
   unlockOrEquipTownTheme,
   updateTownProfile,
+  upgradeFishingBoat,
 } from "@/lib/game-engine";
 import type {
+  FishingGroundId,
   IslandId,
   PricingTier,
   TileKind,
@@ -104,6 +108,18 @@ export async function POST(req: Request) {
         break;
       case "like_rival_town":
         result = likeRivalTown(user.id, String(body.targetKey || ""));
+        break;
+      case "dispatch_fishing":
+        result = dispatchFishingVoyage(
+          user.id,
+          body.groundId as FishingGroundId
+        );
+        break;
+      case "claim_fishing":
+        result = claimFishingHaul(user.id);
+        break;
+      case "upgrade_fishing_boat":
+        result = upgradeFishingBoat(user.id);
         break;
       case "settle_day":
         result = settleBusinessDay(user.id);

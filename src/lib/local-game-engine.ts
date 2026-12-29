@@ -1,7 +1,14 @@
 import {
+  createDefaultFishingState,
   createIslandStarterGrid,
   CREDIT_SERVICES,
+  FISHING_BOAT_LEVELS,
+  FISHING_GROUNDS,
   getDemolishRefund,
+  getFishingVoyageDurationMs,
+  getIslandBuildingTrait,
+  getIslandClearProgress,
+  getPreviousIslandId,
   GRID_SIZE,
   ISLAND_ORDER,
   ISLANDS,
@@ -9,11 +16,14 @@ import {
   LAND_TIERS,
   MILESTONES,
   PRICING_TIERS,
+  rollFishingHaul,
   TILES,
   TOWN_RANKS,
   TOWN_THEMES,
   WEATHERS,
   type CellState,
+  type FishingGroundId,
+  type FishingState,
   type IslandId,
   type IslandState,
   type PricingTier,
@@ -42,6 +52,7 @@ export interface LocalSaveState {
   motto?: string;
   activeIsland?: IslandId;
   islands?: Partial<Record<IslandId, IslandState>>;
+  fishing?: FishingState;
   likedTownsToday?: string[];
   ownerName: string;
   day: number;
@@ -154,6 +165,7 @@ export function createInitialLocalSave(): LocalSaveState {
         grid: starterGrid,
       },
     },
+    fishing: createDefaultFishingState(),
     likedTownsToday: [],
     ownerName: "晴空掌柜",
     day: 1,
@@ -357,24 +369,18 @@ export function analyzeLocalTown(
         comboTags.push("潮流商圈 +25%");
       }
 
+      const trait = getIslandBuildingTrait(islandId, cell.kind);
+      if (trait.bonusPct > 0) {
+        comboBonus += trait.bonusPct / 100;
+        comboTags.push(trait.bonusTag);
+      }
+
       if (
-        islandId === "sunlit_main" &&
-        (cell.kind === "cafe" || cell.kind === "bookstore")
+        (state.fishing?.freshSupplyUntilDay || 0) >= state.day &&
+        (cell.kind === "ramen" || cell.kind === "cafe" || cell.kind === "bakery")
       ) {
         comboBonus += 0.15;
-        comboTags.push("晴空文艺 +15%");
-      } else if (
-        islandId === "sakura_onsen" &&
-        (cell.kind === "ramen" || cell.kind === "bakery" || cell.kind === "cafe")
-      ) {
-        comboBonus += 0.25;
-        comboTags.push("樱宴美食 +25%");
-      } else if (
-        islandId === "golden_harbor" &&
-        (cell.kind === "boutique" || cell.kind === "cinema")
-      ) {
-        comboBonus += 0.3;
-        comboTags.push("旗舰港湾 +30%");
+        comboTags.push("鲜鱼直供 +15%");
       }
     }
 
@@ -561,9 +567,20 @@ export function analyzeLocalTown(
 
 export function buildTownDTO(state: LocalSaveState): TownDTO {
   const { activeIsland, islands } = getNormalizedIslands(state);
+  const fishing: FishingState = {
+    ...createDefaultFishingState(),
+    ...(state.fishing || {}),
+    discoveredSpecies: Array.isArray(state.fishing?.discoveredSpecies)
+      ? state.fishing!.discoveredSpecies
+      : [],
+  };
   const analysis = analyzeLocalTown(state);
   const islandSummaries = ISLAND_ORDER.map((id) => {
     const st = islands[id];
+    const prevId = getPreviousIslandId(id);
+    const prevCleared = prevId ? getIslandClearProgress(islands[prevId]).cleared : true;
+    const prevName = prevId ? islands[prevId]?.name || ISLANDS[prevId].name : null;
+
     if (!st) {
       return {
         id,
@@ -571,20 +588,31 @@ export function buildTownDTO(state: LocalSaveState): TownDTO {
         unlocked: false,
         landTier: 0,
         shopCount: 0,
+        buildingCount: 0,
+        cleared: false,
+        canUnlock: prevCleared,
+        prereqIslandName: prevName,
         projectedProfit: 0,
+        grid: [],
       };
     }
     const a =
       id === activeIsland
         ? analysis
         : analyzeLocalTown(state, { id, grid: st.grid, landTier: st.landTier });
+    const clearProg = getIslandClearProgress(st);
     return {
       id,
       name: st.name || ISLANDS[id].name,
       unlocked: true,
       landTier: st.landTier,
       shopCount: a.connectedShops,
+      buildingCount: clearProg.buildingCount,
+      cleared: clearProg.cleared,
+      canUnlock: false,
+      prereqIslandName: prevName,
       projectedProfit: a.totalExpectedProfit,
+      grid: st.grid,
     };
   });
 
@@ -594,6 +622,7 @@ export function buildTownDTO(state: LocalSaveState): TownDTO {
     motto: state.motto || "海风晴空，好店常开！",
     activeIsland,
     islands: islandSummaries,
+    fishing,
     likedTownsToday: state.likedTownsToday || [],
     day: state.day,
     cash: state.cash,
@@ -979,6 +1008,18 @@ export function applyLocalAction(
     if (next.islands?.[islandId]) {
       return { next: prev, newlyCompleted: [], error: `「${spec.name}」已经开放` };
     }
+    const prevId = getPreviousIslandId(islandId);
+    if (prevId) {
+      const prog = getIslandClearProgress(next.islands?.[prevId]);
+      if (!prog.cleared) {
+        const prevName = next.islands?.[prevId]?.name || ISLANDS[prevId].name;
+        return {
+          next: prev,
+          newlyCompleted: [],
+          error: `请先打通上一座岛屿「${prevName}」（需扩建满 10×10 且建成 ≥ ${prog.requiredBuildings} 座建筑，当前 ${prog.landTier === 2 ? "10×10 已满" : "未扩满"} · 建筑 ${prog.buildingCount}/${prog.requiredBuildings}）`,
+        };
+      }
+    }
     const useTokens = Boolean(payload.useCredits);
     let cashCost = 0;
     if (useTokens) {
@@ -1074,6 +1115,108 @@ export function applyLocalAction(
     next.cash += 150;
     next.reputation = Math.min(100, next.reputation + 1);
     pushLog(`拜访并点赞「${key}」，收获邻街互访礼 +¥150`, 150);
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "dispatch_fishing") {
+    const groundId = String(payload.groundId || "nearshore") as FishingGroundId;
+    const ground = FISHING_GROUNDS.find((g) => g.id === groundId);
+    if (!ground) return { next: prev, newlyCompleted: [], error: "未知渔场" };
+    const fishing: FishingState = {
+      ...createDefaultFishingState(),
+      ...(next.fishing || {}),
+    };
+    if (fishing.activeVoyage) {
+      return { next: prev, newlyCompleted: [], error: "渔船正在海上捕捞中，请先等待返航或收网" };
+    }
+    if (fishing.boatLevel < ground.minBoatLevel) {
+      return {
+        next: prev,
+        newlyCompleted: [],
+        error: `前往「${ground.name}」需要渔船达到 Lv.${ground.minBoatLevel}`,
+      };
+    }
+    if (next.cash < ground.costCash) {
+      return {
+        next: prev,
+        newlyCompleted: [],
+        error: `资金不足，出海补给需要 ¥${ground.costCash}`,
+      };
+    }
+    const nowMs = Date.now();
+    const durationMs = getFishingVoyageDurationMs(ground.id, fishing.boatLevel);
+    fishing.activeVoyage = {
+      groundId: ground.id,
+      startedAt: nowMs,
+      endsAt: nowMs + durationMs,
+      cost: ground.costCash,
+    };
+    next.cash -= ground.costCash;
+    next.fishing = fishing;
+    pushLog(`派出渔船前往「${ground.name}」出海捕鱼`, -ground.costCash);
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "claim_fishing") {
+    const fishing: FishingState = {
+      ...createDefaultFishingState(),
+      ...(next.fishing || {}),
+      discoveredSpecies: [...(next.fishing?.discoveredSpecies || [])],
+    };
+    if (!fishing.activeVoyage) {
+      return { next: prev, newlyCompleted: [], error: "当前没有可收网的渔船" };
+    }
+    const nowMs = Date.now();
+    if (nowMs + 800 < fishing.activeVoyage.endsAt) {
+      const remain = Math.ceil((fishing.activeVoyage.endsAt - nowMs) / 1000);
+      return { next: prev, newlyCompleted: [], error: `渔船仍在捕捞中，还需 ${remain} 秒返航` };
+    }
+    const ground =
+      FISHING_GROUNDS.find((g) => g.id === fishing.activeVoyage!.groundId) ||
+      FISHING_GROUNDS[0];
+    const haul = rollFishingHaul(ground.id, fishing.boatLevel);
+    const disc = new Set(fishing.discoveredSpecies);
+    for (const it of haul.items) disc.add(it.speciesId);
+
+    fishing.activeVoyage = null;
+    fishing.totalTrips += 1;
+    fishing.totalEarned += haul.totalValue;
+    fishing.freshSupplyUntilDay = next.day + 1;
+    fishing.discoveredSpecies = Array.from(disc);
+    fishing.lastCatch = {
+      groundName: ground.name,
+      items: haul.items,
+      totalValue: haul.totalValue,
+      repBonus: haul.repBonus,
+      claimedAt: nowMs,
+    };
+    next.cash += haul.totalValue;
+    next.reputation = Math.min(100, next.reputation + haul.repBonus);
+    next.fishing = fishing;
+    pushLog(`「${ground.name}」满载归港，渔获售得 +¥${haul.totalValue}`, haul.totalValue);
+    return { next, newlyCompleted: [] };
+  }
+
+  if (action === "upgrade_fishing_boat") {
+    const fishing: FishingState = {
+      ...createDefaultFishingState(),
+      ...(next.fishing || {}),
+    };
+    if (fishing.boatLevel >= FISHING_BOAT_LEVELS.length) {
+      return { next: prev, newlyCompleted: [], error: "渔船已达满级 Lv.5" };
+    }
+    const spec = FISHING_BOAT_LEVELS[fishing.boatLevel];
+    if (next.cash < spec.upgradeCost) {
+      return {
+        next: prev,
+        newlyCompleted: [],
+        error: `资金不足，升级至「${spec.name}」需要 ¥${spec.upgradeCost}`,
+      };
+    }
+    next.cash -= spec.upgradeCost;
+    fishing.boatLevel = spec.level;
+    next.fishing = fishing;
+    pushLog(`升级渔船至 Lv.${spec.level}「${spec.name}」`, -spec.upgradeCost);
     return { next, newlyCompleted: [] };
   }
 

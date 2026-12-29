@@ -173,6 +173,9 @@ function initSchema(db: DatabaseSync) {
   if (!colNames.has("liked_towns_json")) {
     db.exec("ALTER TABLE towns ADD COLUMN liked_towns_json TEXT NOT NULL DEFAULT '[]'");
   }
+  if (!colNames.has("fishing_json")) {
+    db.exec("ALTER TABLE towns ADD COLUMN fishing_json TEXT");
+  }
 
   seedInitialData(db);
 }

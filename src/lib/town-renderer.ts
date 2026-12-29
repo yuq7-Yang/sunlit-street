@@ -8,6 +8,319 @@ export interface NeighborIslandHitbox {
   y: number;
   radius: number;
   unlocked: boolean;
+  canUnlock?: boolean;
+}
+
+export interface FishingBoatHitbox {
+  x: number;
+  y: number;
+  radius: number;
+}
+
+/**
+ * Draws a grand architectural arched cross-sea stone & timber bridge connecting two full-scale islands!
+ */
+export function drawGrandCrossSeaBridge(
+  ctx: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  z: number,
+  isOpen: boolean,
+  t: number
+) {
+  const midX = (x1 + x2) * 0.5;
+  const midY = (y1 + y2) * 0.5 - 26 * z;
+
+  ctx.save();
+  // Water shadow cast beneath the arched sea bridge
+  ctx.strokeStyle = "rgba(8, 30, 54, 0.32)";
+  ctx.lineWidth = (isOpen ? 16 : 9) * z;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(x1, y1 + 10 * z);
+  ctx.quadraticCurveTo(midX, midY + 26 * z, x2, y2 + 10 * z);
+  ctx.stroke();
+
+  // Support stone bridge piers rising out of the sea
+  const pierCount = 5;
+  for (let i = 1; i < pierCount; i++) {
+    const u = i / pierCount;
+    const inv = 1 - u;
+    const px = inv * inv * x1 + 2 * inv * u * midX + u * u * x2;
+    const py = inv * inv * y1 + 2 * inv * u * midY + u * u * y2;
+    // Water ripple around pier base
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.45)";
+    ctx.lineWidth = 1.3 * z;
+    ctx.beginPath();
+    ctx.ellipse(px, py + 14 * z, 9 * z, 3.6 * z, 0, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = isOpen ? "#B9A589" : "rgba(185, 175, 165, 0.55)";
+    ctx.fillRect(px - 3.6 * z, py + 2 * z, 7.2 * z, 12 * z);
+  }
+
+  if (isOpen) {
+    // Warm sunlit limestone & timber road deck
+    ctx.strokeStyle = "#8C6842";
+    ctx.lineWidth = 15.5 * z;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1 + 2 * z);
+    ctx.quadraticCurveTo(midX, midY + 2 * z, x2, y2 + 2 * z);
+    ctx.stroke();
+
+    ctx.strokeStyle = "#F0DFC1";
+    ctx.lineWidth = 12 * z;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(midX, midY, x2, y2);
+    ctx.stroke();
+
+    // Subtle cobblestone centerline
+    ctx.strokeStyle = "rgba(165, 130, 88, 0.45)";
+    ctx.lineWidth = 1.5 * z;
+    ctx.setLineDash([5 * z, 5 * z]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(midX, midY, x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Glowing harbor bridge lamps along the upper parapet
+    for (let i = 1; i <= 4; i++) {
+      const u = i / 5;
+      const inv = 1 - u;
+      const lx = inv * inv * x1 + 2 * inv * u * midX + u * u * x2;
+      const ly = inv * inv * y1 + 2 * inv * u * midY + u * u * y2 - 8 * z;
+      const pulse = 0.78 + 0.22 * Math.sin(t * 3.4 + i);
+      ctx.fillStyle = `rgba(253, 224, 71, ${0.42 * pulse})`;
+      ctx.beginPath();
+      ctx.arc(lx, ly, 5.2 * z, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#FFFBEB";
+      ctx.beginPath();
+      ctx.arc(lx, ly, 2 * z, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Under-construction maritime route to an unopened island
+    ctx.strokeStyle = "rgba(255, 251, 242, 0.72)";
+    ctx.lineWidth = 5 * z;
+    ctx.setLineDash([10 * z, 8 * z]);
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo(midX, midY, x2, y2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+/**
+ * Draws the atmospheric mist veil & clean floating unlock plaque over a full-scale unopened island!
+ */
+export function drawLockedIslandOverlay(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  gridW: number,
+  gridH: number,
+  z: number,
+  info: {
+    name: string;
+    subtitle: string;
+    canUnlock: boolean;
+    unlockCash: number;
+    prereqText: string;
+  },
+  t: number
+) {
+  ctx.save();
+  // Soft sea-mist exploration veil hugging the unopened plateau
+  const veil = ctx.createRadialGradient(cx, cy, gridW * 0.08, cx, cy, gridW * 0.65);
+  veil.addColorStop(0, "rgba(18, 34, 52, 0.36)");
+  veil.addColorStop(0.7, "rgba(18, 34, 52, 0.16)");
+  veil.addColorStop(1, "rgba(18, 34, 52, 0)");
+  ctx.fillStyle = veil;
+  ctx.beginPath();
+  ctx.ellipse(cx, cy, gridW * 0.62, gridH * 0.62, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  const bob = Math.sin(t * 2.2) * 3 * z;
+  const py = cy - 12 * z + bob;
+  const cardW = Math.max(220, 270 * z);
+  const cardH = Math.max(82, 96 * z);
+
+  // Translucent floating frosted banner (clean & immediately legible)
+  ctx.fillStyle = info.canUnlock
+    ? "rgba(255, 251, 235, 0.94)"
+    : "rgba(255, 251, 245, 0.88)";
+  ctx.strokeStyle = info.canUnlock
+    ? "rgba(217, 119, 6, 0.85)"
+    : "rgba(148, 163, 184, 0.65)";
+  ctx.lineWidth = info.canUnlock ? 2.4 : 1.5;
+  ctx.beginPath();
+  ctx.roundRect(cx - cardW / 2, py - cardH / 2, cardW, cardH, 16 * z);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  // Title line
+  ctx.font = `900 ${Math.max(13, Math.round(16 * z))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = info.canUnlock ? "#B45309" : "#334155";
+  ctx.fillText(
+    info.canUnlock ? `⛵ ${info.name} · 可开辟！` : `🔒 ${info.name} · 待开辟`,
+    cx,
+    py - 20 * z
+  );
+
+  // Subtitle / requirement line
+  ctx.font = `700 ${Math.max(10, Math.round(11.5 * z))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = info.canUnlock ? "#15803D" : "#64748B";
+  ctx.fillText(
+    info.canUnlock
+      ? `点击此岛立即扬帆开辟（¥${info.unlockCash.toLocaleString()}）`
+      : info.prereqText,
+    cx,
+    py + 5 * z
+  );
+
+  ctx.font = `600 ${Math.max(9.5, Math.round(10.5 * z))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.fillStyle = "#78716C";
+  ctx.fillText(info.subtitle, cx, py + 26 * z);
+  ctx.restore();
+}
+
+/**
+ * Draws the animated coastal fishing trawler boat in the active island's bay!
+ * Sails out with wake trails during active voyages, glows with golden indicator when haul is ready.
+ */
+export function drawFishingBoat(
+  ctx: CanvasRenderingContext2D,
+  baseX: number,
+  baseY: number,
+  z: number,
+  status: {
+    boatLevel: number;
+    state: "idle" | "sailing" | "ready";
+    remainSec: number;
+    groundName?: string;
+  },
+  t: number
+): FishingBoatHitbox {
+  const sailingShiftX = status.state === "sailing" ? -42 * z + Math.sin(t * 0.9) * 18 * z : 0;
+  const sailingShiftY = status.state === "sailing" ? 26 * z + Math.cos(t * 0.7) * 8 * z : 0;
+  const bob = Math.sin(t * 2.6) * 2.6 * z;
+  const bx = baseX + sailingShiftX;
+  const by = baseY + sailingShiftY + bob;
+
+  ctx.save();
+  // Animated ocean wake & shimmer ripples around hull
+  if (status.state === "sailing") {
+    for (let wi = 0; wi < 3; wi++) {
+      const p = (t * 0.8 + wi * 0.33) % 1;
+      ctx.strokeStyle = `rgba(255, 255, 255, ${(1 - p) * 0.65})`;
+      ctx.lineWidth = (2.2 - p) * z;
+      ctx.beginPath();
+      ctx.ellipse(
+        bx + (14 + p * 30) * z,
+        by + (6 - p * 8) * z,
+        (12 + p * 12) * z,
+        (4 + p * 5) * z,
+        -0.25,
+        0,
+        Math.PI * 2
+      );
+      ctx.stroke();
+    }
+  } else {
+    ctx.strokeStyle =
+      status.state === "ready"
+        ? `rgba(253, 224, 71, ${0.55 + 0.35 * Math.sin(t * 5)})`
+        : "rgba(255, 255, 255, 0.55)";
+    ctx.lineWidth = (status.state === "ready" ? 2.6 : 1.5) * z;
+    ctx.beginPath();
+    ctx.ellipse(bx, by + 7 * z, 28 * z, 10 * z, 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Boat hull shadow
+  ctx.fillStyle = "rgba(8, 30, 52, 0.3)";
+  ctx.beginPath();
+  ctx.ellipse(bx, by + 8 * z, 24 * z, 8.5 * z, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Trawler wooden & navy hull (grows richer with boatLevel!)
+  const sc = 1 + (status.boatLevel - 1) * 0.06;
+  ctx.fillStyle = status.boatLevel >= 4 ? "#B45309" : "#1E3A5F";
+  ctx.strokeStyle = "#FFFBEB";
+  ctx.lineWidth = 1.4 * z;
+  ctx.beginPath();
+  ctx.moveTo(bx - 22 * z * sc, by);
+  ctx.lineTo(bx + 20 * z * sc, by - 2 * z * sc);
+  ctx.lineTo(bx + 14 * z * sc, by + 8.5 * z * sc);
+  ctx.lineTo(bx - 16 * z * sc, by + 8.5 * z * sc);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Deck stripe
+  ctx.fillStyle = status.boatLevel >= 3 ? "#F59E0B" : "#E11D48";
+  ctx.fillRect(bx - 16 * z * sc, by + 1 * z, 30 * z * sc, 2.8 * z);
+
+  // White pilothouse cabin
+  ctx.fillStyle = "#FFFDF7";
+  ctx.strokeStyle = "#64748B";
+  ctx.lineWidth = 1.1 * z;
+  ctx.fillRect(bx - 7 * z * sc, by - 12 * z * sc, 13 * z * sc, 12 * z * sc);
+  ctx.strokeRect(bx - 7 * z * sc, by - 12 * z * sc, 13 * z * sc, 12 * z * sc);
+  // Glowing blue cabin window
+  ctx.fillStyle = "#38BDF8";
+  ctx.fillRect(bx - 4.5 * z * sc, by - 9.5 * z * sc, 8 * z * sc, 4.5 * z * sc);
+
+  // Mast & fluttering fishing pennant
+  ctx.strokeStyle = "#5C4329";
+  ctx.lineWidth = 2 * z;
+  ctx.beginPath();
+  ctx.moveTo(bx + 1 * z, by - 12 * z * sc);
+  ctx.lineTo(bx + 1 * z, by - 28 * z * sc);
+  ctx.stroke();
+
+  const wave = Math.sin(t * 5.2) * 2.5 * z;
+  ctx.fillStyle = status.state === "ready" ? "#FACC15" : "#0EA5E9";
+  ctx.beginPath();
+  ctx.moveTo(bx + 1 * z, by - 28 * z * sc);
+  ctx.lineTo(bx + 14 * z, by - 24 * z * sc + wave);
+  ctx.lineTo(bx + 1 * z, by - 20 * z * sc);
+  ctx.closePath();
+  ctx.fill();
+
+  // Crisp floating status label (no heavy box border, legible on any ocean)
+  const label =
+    status.state === "ready"
+      ? "🐟 满载归港 · 点击收鱼!"
+      : status.state === "sailing"
+      ? `🎣 出海捕捞中 ${status.remainSec}s`
+      : `⚓ 渔船 Lv.${status.boatLevel} · 点击出海`;
+  ctx.font = `900 ${Math.max(10.5, Math.round(11.5 * z))}px ui-sans-serif, system-ui, sans-serif`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.lineWidth = 3.6;
+  ctx.strokeStyle = "rgba(255, 251, 242, 0.96)";
+  ctx.strokeText(label, bx, by - 37 * z * sc);
+  ctx.fillStyle =
+    status.state === "ready"
+      ? "#B45309"
+      : status.state === "sailing"
+      ? "#0369A1"
+      : "#1E3A5F";
+  ctx.fillText(label, bx, by - 37 * z * sc);
+
+  ctx.restore();
+  return { x: bx, y: by - 8 * z, radius: Math.max(36, 44 * z) };
 }
 
 /**

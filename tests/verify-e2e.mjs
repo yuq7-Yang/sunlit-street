@@ -189,21 +189,46 @@ async function run() {
   });
   assert.equal(badTap.status, 400);
 
-  console.log("8. Testing multi-island unlocking/switching, interactive rewards, motto & rival town liking...");
-  // Give Account A cash via live sales + interact reward so it can unlock Sakura Onsen Island (¥12,000)
-  for (let i = 0; i < 3; i++) {
+  console.log("8. Testing sequential island clearing, deep-sea fishing business, island traits & social...");
+  // Give Account A ample cash via live sales
+  for (let i = 0; i < 8; i++) {
     const ls = await action(jar, { action: "collect_live_sales", amount: 4500 });
     assert.equal(ls.status, 200, ls.text);
   }
+  // Verify sequential clearing rule: cannot unlock Sakura Island before clearing Sunlit Main (10x10 + >=8 buildings)!
+  const blockedUnlock = await action(jar, { action: "unlock_island", islandId: "sakura_onsen", useCredits: false });
+  assert.equal(blockedUnlock.status, 400, "Should block unlocking island 2 before island 1 is cleared");
+
+  // Clear Sunlit Main Island: expand to tier 2 (10x10) and build up to >= 8 non-road buildings
+  const exp2 = await action(jar, { action: "expand_land", useCredits: false });
+  assert.equal(exp2.status, 200, exp2.text);
+  assert.equal(exp2.json.snapshot.town.landTier, 2);
+  for (const [ci, kind] of [[11, "villa"], [12, "cafe"], [13, "bakery"], [14, "park"]]) {
+    const b = await action(jar, { action: "build", cellIndex: ci, kind });
+    assert.equal(b.status, 200, b.text);
+  }
+  // Now Sunlit Main is cleared -> unlocking Sakura Onsen Island succeeds!
   const unlockIsl = await action(jar, { action: "unlock_island", islandId: "sakura_onsen", useCredits: false });
   assert.equal(unlockIsl.status, 200, unlockIsl.text);
   assert.equal(unlockIsl.json.snapshot.town.activeIsland, "sakura_onsen");
   assert.equal(unlockIsl.json.snapshot.town.islands.filter((x) => x.unlocked).length, 2);
-  // Switch back to sunlit_main and verify bookstore at cell 23 is still preserved!
+  // Switch back to sunlit_main and verify bookstore at cell 23 is still preserved with island trait!
   const swBack = await action(jar, { action: "switch_island", islandId: "sunlit_main" });
   assert.equal(swBack.status, 200, swBack.text);
   assert.equal(swBack.json.snapshot.town.activeIsland, "sunlit_main");
   assert.equal(swBack.json.snapshot.town.analysis.cells[23].kind, "bookstore");
+  assert.ok(
+    swBack.json.snapshot.town.analysis.cells[23].comboTags.some((t) => t.includes("海岛文创")),
+    "Expected island-specific building trait tag on bookstore"
+  );
+
+  // Deep-Sea Fishing business: upgrade boat to Lv.2 & dispatch fishing voyage
+  const upBoat = await action(jar, { action: "upgrade_fishing_boat" });
+  assert.equal(upBoat.status, 200, upBoat.text);
+  assert.equal(upBoat.json.snapshot.town.fishing.boatLevel, 2);
+  const sailRes = await action(jar, { action: "dispatch_fishing", groundId: "sakura_reef" });
+  assert.equal(sailRes.status, 200, sailRes.text);
+  assert.equal(sailRes.json.snapshot.town.fishing.activeVoyage.groundId, "sakura_reef");
 
   // Interactive VIP + Balloon reward
   const vipRes = await action(jar, {
